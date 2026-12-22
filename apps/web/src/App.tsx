@@ -1,0 +1,55 @@
+import { useEffect } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AppShell } from '@/components/AppShell';
+import { ArchivePage } from '@/pages/ArchivePage';
+import { AskPage } from '@/pages/AskPage';
+import { CorpusPage } from '@/pages/CorpusPage';
+import { HomePage } from '@/pages/HomePage';
+import { MeditationsPage } from '@/pages/MeditationsPage';
+import { ReadingRoomPage } from '@/pages/ReadingRoomPage';
+import { SavedPage } from '@/pages/SavedPage';
+import { SettingsPage } from '@/pages/SettingsPage';
+import { TalkDetailPage } from '@/pages/TalkDetailPage';
+import { WorkDetailPage } from '@/pages/WorkDetailPage';
+import { useSattvaStore } from '@/store/useSattvaStore';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 1000 * 60 * 5,
+      retry: 1,
+    },
+  },
+});
+
+export function App() {
+  const theme = useSattvaStore((s) => s.theme);
+
+  useEffect(() => {
+    document.documentElement.classList.remove('dark', 'light');
+    document.documentElement.classList.add(theme);
+  }, [theme]);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <AppShell>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/archive" element={<ArchivePage />} />
+            <Route path="/quote/:id" element={<ReadingRoomPage />} />
+            <Route path="/corpus" element={<CorpusPage />} />
+            <Route path="/work/:slug" element={<WorkDetailPage />} />
+            <Route path="/talk/:id" element={<TalkDetailPage />} />
+            <Route path="/meditations" element={<MeditationsPage />} />
+            <Route path="/saved" element={<SavedPage />} />
+            <Route path="/ask" element={<AskPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </AppShell>
+      </BrowserRouter>
+    </QueryClientProvider>
+  );
+}
+export default App;

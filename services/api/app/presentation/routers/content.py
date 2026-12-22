@@ -1,0 +1,145 @@
+"""Public content endpoints under /api/v1."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.application.content_service import ContentService
+from app.application.schemas import (
+    ContentReportCreateDTO,
+    CursorPageDTO,
+    QuoteDetailDTO,
+    QuoteDTO,
+    SegmentDTO,
+    TalkDetailDTO,
+    TalkDTO,
+    ThemeSummaryDTO,
+    WorkDetailDTO,
+)
+from app.infrastructure.db.session import get_db
+from app.presentation.dependencies import get_optional_user_id
+
+router = APIRouter(tags=["Content"])
+
+
+@router.get("/daily/quote", response_model=QuoteDTO)
+async def get_daily_quote(
+    target_date: date | None = Query(default=None, alias="date"),
+    locale: str = Query(default="en"),
+    user_id: str | None = Depends(get_optional_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> QuoteDTO:
+    day = target_date or datetime.now(UTC).date()
+    return await ContentService(db).get_daily_quote(day, locale=locale, user_id=user_id)
+
+
+@router.get("/daily/talk", response_model=TalkDTO)
+async def get_daily_talk(
+    target_date: date | None = Query(default=None, alias="date"),
+    locale: str = Query(default="en"),
+    user_id: str | None = Depends(get_optional_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> TalkDTO:
+    day = target_date or datetime.now(UTC).date()
+    return await ContentService(db).get_daily_talk(day, locale=locale, user_id=user_id)
+
+
+@router.get("/quotes", response_model=CursorPageDTO)
+async def list_quotes(
+    q: str | None = Query(default=None),
+    theme: str | None = Query(default=None),
+    language: str | None = Query(default=None),
+    cursor: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    user_id: str | None = Depends(get_optional_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> CursorPageDTO:
+    return await ContentService(db).list_quotes(
+        q=q, theme=theme, language=language, cursor=cursor, limit=limit, user_id=user_id
+    )
+
+
+@router.get("/quotes/{quote_id}", response_model=QuoteDetailDTO)
+async def get_quote_detail(
+    quote_id: str,
+    user_id: str | None = Depends(get_optional_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> QuoteDetailDTO:
+    return await ContentService(db).get_quote_detail(quote_id, user_id=user_id)
+
+
+@router.get("/talks", response_model=CursorPageDTO)
+async def list_talks(
+    q: str | None = Query(default=None),
+    theme: str | None = Query(default=None),
+    language: str | None = Query(default=None),
+    cursor: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    user_id: str | None = Depends(get_optional_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> CursorPageDTO:
+    return await ContentService(db).list_talks(
+        q=q, theme=theme, language=language, cursor=cursor, limit=limit, user_id=user_id
+    )
+
+
+@router.get("/talks/{talk_id}", response_model=TalkDetailDTO)
+async def get_talk_detail(
+    talk_id: str,
+    user_id: str | None = Depends(get_optional_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> TalkDetailDTO:
+    return await ContentService(db).get_talk_detail(talk_id, user_id=user_id)
+
+
+@router.get("/talks/{talk_id}/segments", response_model=list[SegmentDTO])
+async def get_talk_segments(
+    talk_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> list[SegmentDTO]:
+    return await ContentService(db).get_talk_segments(talk_id)
+
+
+@router.get("/works", response_model=CursorPageDTO)
+async def list_works(
+    kind: str | None = Query(default=None),
+    cursor: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> CursorPageDTO:
+    return await ContentService(db).list_works(kind=kind, cursor=cursor, limit=limit)
+
+
+@router.get("/works/{slug}", response_model=WorkDetailDTO)
+async def get_work_detail(
+    slug: str,
+    user_id: str | None = Depends(get_optional_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> WorkDetailDTO:
+    return await ContentService(db).get_work_detail(slug, user_id=user_id)
+
+
+@router.get("/themes", response_model=list[ThemeSummaryDTO])
+async def list_themes(db: AsyncSession = Depends(get_db)) -> list[ThemeSummaryDTO]:
+    return await ContentService(db).get_themes_summary()
+
+
+@router.get("/meditations")
+async def list_meditations() -> list[dict]:
+    return ContentService.list_meditations()
+
+
+@router.post("/reports/content", status_code=201)
+async def report_content(
+    body: ContentReportCreateDTO,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    return await ContentService(db).create_content_report(
+        item_type=body.item_type,
+        item_id=body.item_id,
+        reason=body.reason,
+        details=body.details,
+    )

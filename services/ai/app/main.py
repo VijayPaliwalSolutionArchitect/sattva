@@ -1,0 +1,118 @@
+"""AI Sidecar FastAPI application, SSE /api/v1/ask, threads, and rating routes."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from app.application.orchestrator import stream_companion_response
+from app.core.config import AiSidecarSettings, get_ai_settings
+
+_engine: AsyncEngine | None = None
+_factory: async_sessionmaker[AsyncSession] | None = None
+
+
+def _get_session_factory() -> async_sessionmaker[AsyncSession]:
+    global _engine, _factory
+    if _factory is None:
+        settings = get_ai_settings()
+        kwargs: dict = {"future": True}
+        if settings.database_url.startswith("sqlite"):
+            kwargs["connect_args"] = {"check_same_thread": False}
+        _engine = create_async_engine(settings.database_url, **kwargs)
+        _factory = async_sessionmaker(bind=_engine, class_=AsyncSession, expire_on_commit=False)
+    return _factory
+
+
+async def get_ai_db() -> AsyncGenerator[AsyncSession, None]:
+    async with _get_session_factory()() as session:
+        yield session
+
+
+class AskContextDTO(BaseModel):
+    from_quote_id: str | None = None
+
+
+class AskRequestDTO(BaseModel):
+    thread_id: str | None = None
+    question: str = Field(min_length=2, max_length=1000)
+    context: AskContextDTO | None = None
+
+
+class RateMessageDTO(BaseModel):
+    rating: int = Field(ge=-1, le=1)
+
+
+def create_ai_app(settings: AiSidecarSettings | None = None) -> FastAPI:
+    cfg = settings or get_ai_settings()
+    app = FastAPI(
+        title=cfg.app_name,
+        version=cfg.app_version,
+        description="Sattva Companion — Grounded RAG + Agentic AI Sidecar.",
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/health", tags=["System"])
+    async def health() -> dict[str, str | bool]:
+        return {
+            "status": "ok",
+            "service": "sattva-ai",
+            "version": cfg.app_version,
+            "llm_configured": bool(cfg.llm_api_key),
+        }
+
+    @app.post("/api/v1/ask", tags=["Companion"])
+    async def ask(
+        body: AskRequestDTO,
+        db: AsyncSession = Depends(get_ai_db),
+    ) -> StreamingResponse:
+        return StreamingResponse(
+            stream_companion_response(
+                db,
+                cfg,
+                question=body.question,
+                thread_id=body.thread_id,
+                from_quote_id=body.context.from_quote_id if body.context else None,
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.post("/api/v1/ask/messages/{message_id}/rate", tags=["Companion"])
+    async def rate_message(
+        message_id: str,
+        body: RateMessageDTO,
+        db: AsyncSession = Depends(get_ai_db),
+    ) -> dict[str, str | int]:
+        await db.execute(
+            text("UPDATE chat_messages SET rating = :r WHERE id = :id"),
+            {"r": body.rating, "id": message_id},
+        )
+        await db.commit()
+        return {"message_id": message_id, "rating": body.rating}
+
+    return app
+
+
+app = create_ai_app()

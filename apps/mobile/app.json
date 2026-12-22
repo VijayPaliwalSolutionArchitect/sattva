@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Sattva",
+    "slug": "sattva-wisdom",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "sattva",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#0A1626"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.sattva.wisdom",
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"]
+      }
+    },
+    "android": {
+      "package": "app.sattva.wisdom",
+      "adaptiveIcon": {
+        "backgroundColor": "#0A1626"
+      }
+    },
+    "plugins": ["expo-router"]
+  }
+}

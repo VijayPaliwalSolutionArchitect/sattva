@@ -1,0 +1,19 @@
+{
+  "name": "sattva-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sattva — Osho's wisdom, free for all. Cross-platform companion (Expo + React + FastAPI + AI Sidecar).",
+  "workspaces": [
+    "packages/*",
+    "apps/web",
+    "apps/mobile"
+  ],
+  "scripts": {
+    "build:shared": "npm run build --workspace=@sattva/shared",
+    "dev:web": "npm run dev --workspace=@sattva/web",
+    "build:web": "npm run build --workspace=@sattva/web",
+    "typecheck:shared": "npm run typecheck --workspace=@sattva/shared",
+    "typecheck:web": "npm run typecheck --workspace=@sattva/web",
+    "typecheck": "npm run typecheck:shared && npm run typecheck:web"
+  }
+}
