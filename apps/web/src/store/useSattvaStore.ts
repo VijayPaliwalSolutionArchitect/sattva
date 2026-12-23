@@ -1,11 +1,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { SegmentDTO, TalkDTO } from '@sattva/shared';
+import type { SegmentDTO, SupportedLocale, TalkDTO } from '@sattva/shared';
 import { webConfig } from '@/config/env';
+
+export type ReaderFontSize = 'sm' | 'md' | 'lg' | 'xl';
+export type ReaderLineHeight = 'compact' | 'editorial' | 'airy';
 
 interface SattvaState {
   theme: 'dark' | 'light';
-  locale: 'en' | 'hi';
+  locale: SupportedLocale;
+  readerFontSize: ReaderFontSize;
+  readerLineHeight: ReaderLineHeight;
   accessToken: string | null;
   deviceToken: string;
   savedQuoteIds: string[];
@@ -23,7 +28,9 @@ interface SattvaState {
   isPlayerExpanded: boolean;
 
   setTheme: (theme: 'dark' | 'light') => void;
-  setLocale: (locale: 'en' | 'hi') => void;
+  setLocale: (locale: SupportedLocale) => void;
+  setReaderFontSize: (size: ReaderFontSize) => void;
+  setReaderLineHeight: (lh: ReaderLineHeight) => void;
   setAccessToken: (token: string | null) => void;
   toggleSaveQuote: (quoteId: string) => void;
   toggleSaveTalk: (talkId: string) => void;
@@ -48,6 +55,8 @@ export const useSattvaStore = create<SattvaState>()(
     (set) => ({
       theme: webConfig.defaultTheme,
       locale: 'en',
+      readerFontSize: 'lg',
+      readerLineHeight: 'editorial',
       accessToken: null,
       deviceToken: generateDeviceToken(),
       savedQuoteIds: ['quote-001', 'quote-002'],
@@ -68,7 +77,12 @@ export const useSattvaStore = create<SattvaState>()(
         document.documentElement.classList.add(theme);
         set({ theme });
       },
-      setLocale: (locale) => set({ locale }),
+      setLocale: (locale) => {
+        document.documentElement.lang = locale;
+        set({ locale });
+      },
+      setReaderFontSize: (readerFontSize) => set({ readerFontSize }),
+      setReaderLineHeight: (readerLineHeight) => set({ readerLineHeight }),
       setAccessToken: (accessToken) => set({ accessToken }),
       toggleSaveQuote: (quoteId) =>
         set((state) => ({
@@ -114,6 +128,8 @@ export const useSattvaStore = create<SattvaState>()(
       partialize: (state) => ({
         theme: state.theme,
         locale: state.locale,
+        readerFontSize: state.readerFontSize,
+        readerLineHeight: state.readerLineHeight,
         accessToken: state.accessToken,
         deviceToken: state.deviceToken,
         savedQuoteIds: state.savedQuoteIds,

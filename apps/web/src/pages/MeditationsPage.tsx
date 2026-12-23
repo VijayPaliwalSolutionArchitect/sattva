@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bell, Pause, Play, Sparkles, X } from 'lucide-react';
 import { MEDITATION_TECHNIQUES, type MeditationTechnique } from '@sattva/shared';
+import { useTranslation } from '@/hooks/useTranslation';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
 function playSoftBell() {
@@ -30,6 +31,7 @@ function formatClock(sec: number): string {
 
 export function MeditationsPage() {
   const { recordMeditation } = useSattvaStore();
+  const { t } = useTranslation();
   const [activeTech, setActiveTech] = useState<MeditationTechnique | null>(null);
   const [stageIdx, setStageIdx] = useState(0);
   const [remainingSec, setRemainingSec] = useState(0);
@@ -68,10 +70,8 @@ export function MeditationsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Meditations</h1>
-        <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">
-          10 signature active meditations with staged timers and bell cues.
-        </p>
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">{t.meditations.title}</h1>
+        <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">{t.meditations.subtitle}</p>
       </div>
 
       {/* Featured Hero */}

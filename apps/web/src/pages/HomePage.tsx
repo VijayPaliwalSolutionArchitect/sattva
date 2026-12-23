@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Bookmark,
@@ -9,6 +10,8 @@ import {
   Volume2,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { QuoteCardStudioModal } from '@/components/QuoteCardStudioModal';
+import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
@@ -22,18 +25,22 @@ export function HomePage() {
     currentTimeSec,
     playTalk,
   } = useSattvaStore();
+  const { t } = useTranslation();
+  const [studioOpen, setStudioOpen] = useState(false);
+
+  const apiLocale = locale === 'hi' ? 'hi' : 'en';
 
   const { data: dailyQuote } = useQuery({
-    queryKey: ['dailyQuote', locale],
-    queryFn: () => sattvaApi.getDailyQuote(locale),
+    queryKey: ['dailyQuote', apiLocale],
+    queryFn: () => sattvaApi.getDailyQuote(apiLocale),
   });
 
   const { data: dailyTalk } = useQuery({
-    queryKey: ['dailyTalk', locale],
-    queryFn: () => sattvaApi.getDailyTalk(locale),
+    queryKey: ['dailyTalk', apiLocale],
+    queryFn: () => sattvaApi.getDailyTalk(apiLocale),
   });
 
-  const todayLabel = new Intl.DateTimeFormat('en-US', {
+  const todayLabel = new Intl.DateTimeFormat(locale, {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
@@ -52,30 +59,33 @@ export function HomePage() {
       {/* Greeting Header */}
       <div className="flex items-end justify-between">
         <div>
-          <p className="sattva-eyebrow text-azure-300">Good Day · {todayLabel}</p>
+          <p className="sattva-eyebrow text-azure-300">
+            {t.home.eyebrowPrefix} · {todayLabel}
+          </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold tracking-tight md:text-4xl">
-            Today’s Stillness<span className="text-azure-500">.</span>
+            {t.home.heading}
+            <span className="text-azure-500">.</span>
           </h1>
         </div>
         <Link
           to="/archive"
           className="hidden rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-medium text-[var(--sattva-text-secondary)] hover:border-azure-300 sm:inline-flex"
         >
-          Browse Archive
+          {t.home.browseArchive}
         </Link>
       </div>
 
       {/* Bento Grid */}
       <div className="grid gap-4 md:grid-cols-12">
-        {/* Hero Quote of the Day (12 cols on mobile, 8 cols on desktop) */}
+        {/* Hero Quote of the Day */}
         <section
-          aria-label="Quote of the Day"
+          aria-label={t.home.quoteOfDay}
           className="sattva-hero-gradient relative flex flex-col justify-between overflow-hidden rounded-[20px] border border-azure-300/35 p-6 text-white shadow-2xl shadow-azure-500/20 md:col-span-8 md:p-8"
         >
           <div className="flex items-center justify-between">
             <span className="sattva-eyebrow inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 backdrop-blur-sm">
               <span className="size-1.5 rounded-full bg-azure-200" aria-hidden="true" />
-              Quote of the Day
+              {t.home.quoteOfDay}
             </span>
             {dailyQuote && (
               <span className="font-mono text-xs text-azure-50/80">
@@ -117,20 +127,16 @@ export function HomePage() {
                   />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  if (dailyQuote && navigator.clipboard) {
-                    navigator.clipboard.writeText(
-                      `“${dailyQuote.text}” — ${dailyQuote.attribution}`,
-                    );
-                  }
-                }}
-                aria-label="Copy quote to share"
-                className="flex size-11 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
-              >
-                <Share2 className="size-4" />
-              </button>
+              {dailyQuote && (
+                <button
+                  type="button"
+                  onClick={() => setStudioOpen(true)}
+                  aria-label="Open Quote Card Studio"
+                  className="flex size-11 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
+                >
+                  <Share2 className="size-4" />
+                </button>
+              )}
             </div>
 
             <Link
@@ -138,20 +144,19 @@ export function HomePage() {
               className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-4 py-2 text-xs font-semibold uppercase tracking-wider backdrop-blur-sm transition hover:bg-white/30"
             >
               <Sparkles className="size-3.5" />
-              Ask Companion
+              {t.home.askCompanion}
             </Link>
           </div>
         </section>
 
         {/* Right Column Bento Stack */}
         <div className="grid gap-4 md:col-span-4">
-          {/* Meditate Card */}
           <Link
             to="/meditations"
             className="sattva-card flex flex-col justify-between p-5 transition hover:border-azure-300/60"
           >
             <div className="flex items-center justify-between">
-              <span className="sattva-eyebrow text-azure-300">Meditate</span>
+              <span className="sattva-eyebrow text-azure-300">{t.home.meditateEyebrow}</span>
               <span className="rounded-full bg-azure-500/15 px-2.5 py-0.5 text-[11px] font-medium text-azure-200">
                 10 Guided
               </span>
@@ -159,19 +164,18 @@ export function HomePage() {
             <div className="mt-4">
               <h2 className="font-serif text-xl font-semibold">OSHO Dynamic</h2>
               <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
-                5 staged timers · Bell cues · Sunrise practice
+                {t.home.meditateMeta}
               </p>
             </div>
           </Link>
 
-          {/* Streak Chip */}
           <div className="sattva-card flex items-center justify-between p-5">
             <div>
-              <span className="sattva-eyebrow text-azure-300">Practice Streak</span>
+              <span className="sattva-eyebrow text-azure-300">{t.home.streakEyebrow}</span>
               <p className="mt-1 font-serif text-2xl font-semibold tabular-nums">
-                {streakDays} Days
+                {streakDays} {t.home.streakDaysSuffix}
               </p>
-              <p className="text-xs text-[var(--sattva-text-muted)]">Wisdom kept close</p>
+              <p className="text-xs text-[var(--sattva-text-muted)]">{t.home.streakSubtext}</p>
             </div>
             <div className="flex size-12 items-center justify-center rounded-2xl bg-azure-500/15 text-azure-300">
               <Flame className="size-6" />
@@ -179,13 +183,13 @@ export function HomePage() {
           </div>
         </div>
 
-        {/* Today's Talk (2x Span) */}
+        {/* Today's Talk */}
         {dailyTalk && (
           <section className="sattva-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center md:col-span-7">
             <div className="space-y-2">
               <span className="sattva-eyebrow inline-flex items-center gap-1.5 text-azure-300">
                 <Headphones className="size-3.5" />
-                Today’s Talk · {Math.round(dailyTalk.duration_sec / 60)} min ·{' '}
+                {t.home.todaysTalk} · {Math.round(dailyTalk.duration_sec / 60)} min ·{' '}
                 {dailyTalk.language.toUpperCase()}
               </span>
               <Link to={`/talk/${dailyTalk.id}`} className="block">
@@ -203,14 +207,14 @@ export function HomePage() {
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-azure-500 to-azure-300 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-white shadow-lg shadow-azure-500/25 transition hover:brightness-110"
             >
               <Play className="size-4 fill-white" />
-              Listen Now
+              {t.home.listenNow}
             </button>
           </section>
         )}
 
-        {/* Continue Listening Tile */}
+        {/* Continue Listening */}
         <section className="sattva-card flex flex-col justify-between p-6 md:col-span-5">
-          <span className="sattva-eyebrow text-azure-300">Continue Listening</span>
+          <span className="sattva-eyebrow text-azure-300">{t.home.continueListening}</span>
           {activeTalk ? (
             <div className="mt-2">
               <p className="font-serif text-lg font-medium">{activeTalk.title}</p>
@@ -231,10 +235,18 @@ export function HomePage() {
             to="/corpus"
             className="mt-4 text-xs font-semibold uppercase tracking-wider text-azure-300 hover:underline"
           >
-            Explore Full Corpus →
+            {t.home.exploreCorpus}
           </Link>
         </section>
       </div>
+
+      {dailyQuote && (
+        <QuoteCardStudioModal
+          quote={dailyQuote}
+          open={studioOpen}
+          onClose={() => setStudioOpen(false)}
+        />
+      )}
     </div>
   );
 }

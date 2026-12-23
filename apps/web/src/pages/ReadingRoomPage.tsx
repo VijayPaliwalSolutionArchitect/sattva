@@ -1,16 +1,46 @@
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Bookmark, Copy, Play, Share2, Sparkles } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { sattvaApi } from '@/lib/api';
-import { useSattvaStore } from '@/store/useSattvaStore';
-import { QuoteCard } from '@/components/QuoteCard';
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Bookmark, Copy, Image as ImageIcon, Play, Sparkles, Type } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { QuoteCard } from '@/components/QuoteCard';
+import { QuoteCardStudioModal } from '@/components/QuoteCardStudioModal';
+import { useTranslation } from '@/hooks/useTranslation';
+import { sattvaApi } from '@/lib/api';
+import {
+  type ReaderFontSize,
+  type ReaderLineHeight,
+  useSattvaStore,
+} from '@/store/useSattvaStore';
+
+const FONT_SIZE_CLASSES: Record<ReaderFontSize, string> = {
+  sm: 'text-lg md:text-xl',
+  md: 'text-xl md:text-2xl',
+  lg: 'text-2xl md:text-3xl',
+  xl: 'text-3xl md:text-4xl',
+};
+
+const LINE_HEIGHT_CLASSES: Record<ReaderLineHeight, string> = {
+  compact: 'leading-snug',
+  editorial: 'leading-relaxed',
+  airy: 'leading-loose',
+};
 
 export function ReadingRoomPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { savedQuoteIds, toggleSaveQuote, playTalk } = useSattvaStore();
+  const {
+    savedQuoteIds,
+    toggleSaveQuote,
+    playTalk,
+    readerFontSize,
+    readerLineHeight,
+    setReaderFontSize,
+    setReaderLineHeight,
+  } = useSattvaStore();
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [showTypeBar, setShowTypeBar] = useState(false);
 
   const { data: quote } = useQuery({
     queryKey: ['quote', id],
@@ -48,16 +78,70 @@ export function ReadingRoomPage() {
         >
           <ArrowLeft className="size-4" />
         </button>
-        <span className="sattva-eyebrow text-azure-200">Quote N° {quote.quote_number}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label="Share quote"
-          className="flex size-10 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] hover:border-azure-300"
-        >
-          <Share2 className="size-4" />
-        </button>
+        <span className="sattva-eyebrow text-azure-200">
+          {t.readingRoom.quoteLabel} {quote.quote_number}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowTypeBar(!showTypeBar)}
+            aria-label={t.readingRoom.typography}
+            className={`flex size-10 items-center justify-center rounded-full border transition ${
+              showTypeBar
+                ? 'border-azure-500 bg-azure-500/15 text-azure-300'
+                : 'border-[var(--sattva-border-subtle)] hover:border-azure-300'
+            }`}
+          >
+            <Type className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setStudioOpen(true)}
+            aria-label={t.readingRoom.createCard}
+            className="flex size-10 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] hover:border-azure-300"
+          >
+            <ImageIcon className="size-4" />
+          </button>
+        </div>
       </div>
+
+      {/* Typography Controls Popover */}
+      {showTypeBar && (
+        <div className="sattva-card-elevated flex flex-wrap items-center justify-between gap-4 p-4">
+          <div className="flex items-center gap-1.5">
+            {(['sm', 'md', 'lg', 'xl'] as const).map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() => setReaderFontSize(sz)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${
+                  readerFontSize === sz
+                    ? 'bg-azure-500 text-white'
+                    : 'border border-[var(--sattva-border-subtle)]'
+                }`}
+              >
+                {sz}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(['compact', 'editorial', 'airy'] as const).map((lh) => (
+              <button
+                key={lh}
+                type="button"
+                onClick={() => setReaderLineHeight(lh)}
+                className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${
+                  readerLineHeight === lh
+                    ? 'bg-azure-500 text-white'
+                    : 'border border-[var(--sattva-border-subtle)]'
+                }`}
+              >
+                {lh}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Main Contemplative Card */}
       <article className="sattva-card p-8 text-center md:p-12">
@@ -70,7 +154,9 @@ export function ReadingRoomPage() {
           “
         </div>
 
-        <blockquote className="font-serif text-2xl leading-relaxed text-[var(--sattva-text-primary)] md:text-3xl">
+        <blockquote
+          className={`font-serif text-[var(--sattva-text-primary)] ${FONT_SIZE_CLASSES[readerFontSize]} ${LINE_HEIGHT_CLASSES[readerLineHeight]}`}
+        >
           {quote.text}
         </blockquote>
 
@@ -83,7 +169,7 @@ export function ReadingRoomPage() {
         </p>
 
         {/* Action Row */}
-        <div className="mt-8 flex items-center justify-center gap-4">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
           {quote.talk_id && (
             <button
               type="button"
@@ -94,7 +180,7 @@ export function ReadingRoomPage() {
                 <Play className="size-4" />
               </span>
               <span className="sattva-eyebrow text-[10px] text-[var(--sattva-text-muted)]">
-                Listen
+                {t.readingRoom.listen}
               </span>
             </button>
           )}
@@ -104,7 +190,7 @@ export function ReadingRoomPage() {
               <Copy className="size-4" />
             </span>
             <span className="sattva-eyebrow text-[10px] text-[var(--sattva-text-muted)]">
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? t.readingRoom.copied : t.readingRoom.copy}
             </span>
           </button>
 
@@ -123,7 +209,20 @@ export function ReadingRoomPage() {
               <Bookmark className={`size-4 ${isSaved ? 'fill-white' : ''}`} />
             </span>
             <span className="sattva-eyebrow text-[10px] text-azure-300">
-              {isSaved ? 'Saved' : 'Save'}
+              {isSaved ? t.readingRoom.saved : t.readingRoom.save}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStudioOpen(true)}
+            className="flex flex-col items-center gap-1"
+          >
+            <span className="flex size-11 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] hover:border-azure-300">
+              <ImageIcon className="size-4 text-azure-300" />
+            </span>
+            <span className="sattva-eyebrow text-[10px] text-[var(--sattva-text-muted)]">
+              {t.readingRoom.createCard}
             </span>
           </button>
 
@@ -132,7 +231,7 @@ export function ReadingRoomPage() {
               <Sparkles className="size-4 text-azure-300" />
             </span>
             <span className="sattva-eyebrow text-[10px] text-[var(--sattva-text-muted)]">
-              Ask
+              {t.readingRoom.ask}
             </span>
           </Link>
         </div>
@@ -142,29 +241,29 @@ export function ReadingRoomPage() {
       <div className="sattva-card space-y-5 p-6">
         {quote.context && (
           <div>
-            <h2 className="sattva-eyebrow text-azure-300">The Context</h2>
+            <h2 className="sattva-eyebrow text-azure-300">{t.readingRoom.theContext}</h2>
             <p className="mt-1.5 text-sm leading-relaxed text-[var(--sattva-text-secondary)]">
               {quote.context}
             </p>
           </div>
         )}
         <div>
-          <h2 className="sattva-eyebrow text-azure-300">Reference</h2>
+          <h2 className="sattva-eyebrow text-azure-300">{t.readingRoom.reference}</h2>
           <p className="mt-1.5 text-sm text-[var(--sattva-text-secondary)]">
             {quote.talk_title ? `Talk: ${quote.talk_title} · ` : ''}
             {quote.attribution}
           </p>
         </div>
         <div>
-          <h2 className="sattva-eyebrow text-azure-300">Themes</h2>
+          <h2 className="sattva-eyebrow text-azure-300">{t.readingRoom.themes}</h2>
           <div className="mt-2 flex flex-wrap gap-2">
-            {quote.themes.map((t) => (
+            {quote.themes.map((th) => (
               <Link
-                key={t}
-                to={`/archive`}
+                key={th}
+                to="/archive"
                 className="sattva-eyebrow rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 text-[var(--sattva-text-secondary)] hover:border-azure-300"
               >
-                {t}
+                {th}
               </Link>
             ))}
           </div>
@@ -182,6 +281,12 @@ export function ReadingRoomPage() {
           </div>
         </section>
       )}
+
+      <QuoteCardStudioModal
+        quote={quote}
+        open={studioOpen}
+        onClose={() => setStudioOpen(false)}
+      />
     </div>
   );
 }

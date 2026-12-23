@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Search, X } from 'lucide-react';
 import { CURATED_THEMES } from '@sattva/shared';
 import { QuoteCard } from '@/components/QuoteCard';
+import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
 import { useSattvaStore } from '@/store/useSattvaStore';
 import { Link } from 'react-router-dom';
@@ -11,6 +12,7 @@ export function ArchivePage() {
   const [query, setQuery] = useState('');
   const [selectedTheme, setSelectedTheme] = useState<string>('');
   const { recentSearches, addRecentSearch } = useSattvaStore();
+  const { t } = useTranslation();
 
   const { data: quotesPage, isLoading } = useQuery({
     queryKey: ['quotes', query, selectedTheme],
@@ -29,10 +31,8 @@ export function ArchivePage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-3xl font-semibold md:text-4xl">The Archive</h1>
-        <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">
-          Verified quotes and every talk — searchable, savable, yours.
-        </p>
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">{t.archive.title}</h1>
+        <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">{t.archive.subtitle}</p>
       </div>
 
       {/* Search Field */}
@@ -51,7 +51,7 @@ export function ArchivePage() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search quotes, themes, talks (e.g. jealousy, awareness, death)..."
+          placeholder={t.archive.searchPlaceholder}
           aria-label="Search quotes, themes, talks"
           className="w-full rounded-2xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] py-3.5 pl-12 pr-12 text-sm text-[var(--sattva-text-primary)] placeholder:text-[var(--sattva-text-muted)] focus:border-azure-500 focus:outline-none"
         />

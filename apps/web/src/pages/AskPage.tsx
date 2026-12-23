@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BookOpen, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import type { AskSourceRef } from '@sattva/shared';
+import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
@@ -23,13 +24,13 @@ export function AskPage() {
   const [searchParams] = useSearchParams();
   const fromQuoteId = searchParams.get('quote') ?? undefined;
   const { playTalk } = useSattvaStore();
+  const { t } = useTranslation();
 
   const [messages, setMessages] = useState<ChatTurn[]>([
     {
       id: 'welcome',
       role: 'assistant',
-      content:
-        "Ask me anything about Osho's vision — I answer only from his recorded talks, always with cited sources.",
+      content: t.ask.welcome,
     },
   ]);
   const [input, setInput] = useState('');
@@ -86,10 +87,10 @@ export function AskPage() {
               <Sparkles className="size-5" />
             </div>
             <div>
-              <h1 className="font-serif text-lg font-semibold">Sattva Companion</h1>
+              <h1 className="font-serif text-lg font-semibold">{t.ask.title}</h1>
               <p className="sattva-eyebrow flex items-center gap-1.5 text-[10px] text-azure-300">
                 <span className="size-1.5 rounded-full bg-azure-300" />
-                Grounded in Osho’s Talks
+                {t.ask.groundedBadge}
               </p>
             </div>
           </div>
@@ -189,7 +190,7 @@ export function AskPage() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about love, fear, meditation..."
+              placeholder={t.ask.inputPlaceholder}
               aria-label="Ask Sattva Companion"
               className="flex-1 rounded-full border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-4 py-3 text-sm focus:border-azure-500 focus:outline-none"
             />
@@ -207,10 +208,8 @@ export function AskPage() {
 
       {/* Desktop Sources Sidebar (W-04) */}
       <aside className="sattva-card hidden flex-col p-5 lg:col-span-4 lg:flex">
-        <h2 className="sattva-eyebrow text-azure-300">Retrieved Passages</h2>
-        <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
-          Every answer is grounded in these transcript excerpts. Tap to play at the exact moment.
-        </p>
+        <h2 className="sattva-eyebrow text-azure-300">{t.ask.retrievedPassages}</h2>
+        <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">{t.ask.retrievedHint}</p>
         <div className="mt-4 space-y-3 overflow-y-auto">
           {activeSources.length === 0 ? (
             <p className="text-sm text-[var(--sattva-text-muted)]">

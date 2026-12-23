@@ -12,20 +12,22 @@ import {
 } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { PlayerBar } from '@/components/PlayerBar';
+import { useTranslation } from '@/hooks/useTranslation';
 import { useSattvaStore } from '@/store/useSattvaStore';
 import { webConfig } from '@/config/env';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Home', icon: Home },
-  { to: '/archive', label: 'Archive', icon: Layers },
-  { to: '/corpus', label: 'Corpus', icon: BookOpen },
-  { to: '/meditations', label: 'Meditate', icon: Compass },
-  { to: '/saved', label: 'Saved', icon: Bookmark },
-];
-
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme, setTheme } = useSattvaStore();
+  const { t } = useTranslation();
   const location = useLocation();
+
+  const navItems = [
+    { to: '/', label: t.nav.home, icon: Home },
+    { to: '/archive', label: t.nav.archive, icon: Layers },
+    { to: '/corpus', label: t.nav.corpus, icon: BookOpen },
+    { to: '/meditations', label: t.nav.meditate, icon: Compass },
+    { to: '/saved', label: t.nav.saved, icon: Bookmark },
+  ];
 
   return (
     <div className="min-h-screen bg-[var(--sattva-bg-base)] text-[var(--sattva-text-primary)]">
@@ -37,7 +39,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
 
           <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
-            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+            {navItems.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -63,7 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-azure-500 to-azure-300 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-white shadow-md shadow-azure-500/25 transition hover:brightness-110"
               >
                 <Sparkles className="size-3.5" />
-                Ask
+                {t.nav.ask}
               </Link>
             )}
             <button
@@ -107,12 +109,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           }
         >
           <Home className="size-5" />
-          <span className="mt-0.5">Home</span>
+          <span className="mt-0.5">{t.nav.home}</span>
         </NavLink>
 
         <NavLink
           to="/archive"
-          aria-label="Archive"
+          aria-label={t.nav.archive}
           className={({ isActive }) =>
             `flex flex-col items-center px-3 py-1.5 text-[10px] ${
               isActive ? 'text-azure-200' : 'text-[var(--sattva-text-muted)]'
@@ -120,7 +122,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }
         >
           <Layers className="size-5" />
-          <span className="mt-0.5">Archive</span>
+          <span className="mt-0.5">{t.nav.archive}</span>
         </NavLink>
 
         {webConfig.enableAiCompanion && (
@@ -137,7 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <NavLink
           to="/corpus"
-          aria-label="Corpus"
+          aria-label={t.nav.corpus}
           className={({ isActive }) =>
             `flex flex-col items-center px-3 py-1.5 text-[10px] ${
               isActive ? 'text-azure-200' : 'text-[var(--sattva-text-muted)]'
@@ -145,12 +147,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           }
         >
           <BookOpen className="size-5" />
-          <span className="mt-0.5">Corpus</span>
+          <span className="mt-0.5">{t.nav.corpus}</span>
         </NavLink>
 
         <NavLink
           to="/saved"
-          aria-label="Saved"
+          aria-label={t.nav.saved}
           className={({ isActive }) =>
             `flex flex-col items-center px-3 py-1.5 text-[10px] ${
               isActive ? 'text-azure-200' : 'text-[var(--sattva-text-muted)]'
@@ -158,7 +160,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }
         >
           <Bookmark className="size-5" />
-          <span className="mt-0.5">Saved</span>
+          <span className="mt-0.5">{t.nav.saved}</span>
         </NavLink>
       </nav>
     </div>

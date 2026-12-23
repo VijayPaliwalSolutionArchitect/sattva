@@ -2,17 +2,19 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, ChevronRight, Layers } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
-
-const KINDS = [
-  { key: '', label: 'All Works' },
-  { key: 'series', label: 'Series' },
-  { key: 'book', label: 'Books' },
-  { key: 'qa_book', label: 'Q&A Books' },
-];
 
 export function CorpusPage() {
   const [kind, setKind] = useState('');
+  const { t } = useTranslation();
+
+  const kinds = [
+    { key: '', label: t.corpus.allWorks },
+    { key: 'series', label: t.corpus.series },
+    { key: 'book', label: t.corpus.books },
+    { key: 'qa_book', label: t.corpus.qaBooks },
+  ];
 
   const { data: worksPage } = useQuery({
     queryKey: ['works', kind],
@@ -24,15 +26,13 @@ export function CorpusPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-3xl font-semibold md:text-4xl">The Corpus</h1>
-        <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">
-          Series, book-length discourses, and Q&amp;A compilations — offline-ready.
-        </p>
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">{t.corpus.title}</h1>
+        <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">{t.corpus.subtitle}</p>
       </div>
 
       {/* Kind Pills */}
       <div className="flex flex-wrap gap-2">
-        {KINDS.map((k) => (
+        {kinds.map((k) => (
           <button
             key={k.key}
             type="button"

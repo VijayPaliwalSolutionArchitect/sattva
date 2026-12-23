@@ -19,3 +19,6 @@ Real rendered captures taken from the live Sattva stack (`services/api` + `servi
 | `13-ask-companion-desktop.png` | Desktop | Ask Sattva Companion (Live SSE Stream + Cited Sources) |
 | `14-settings-mobile.png` | Mobile | Settings (Theme, Language, Playback Defaults) |
 | `15-home-light-mode-desktop.png` | Desktop | Home Bento Dashboard in Light Mode (`#E6F2FF`) |
+| `16-quote-card-studio-desktop.png` | Desktop | Quote Card Studio (1080×1350 / 1080×1920 PNG Generator) |
+| `17-settings-7-languages-desktop.png` | Desktop | Settings 7-Language Selector (`en/hi/es/de/pt/ja/fr`) |
+| `18-home-hindi-desktop.png` | Desktop | Home Bento Dashboard in Hindi (`हिन्दी`) |

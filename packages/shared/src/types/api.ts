@@ -127,7 +127,7 @@ export interface UserProfileDTO {
   email: string | null;
   display_name: string | null;
   auth_provider: 'guest' | 'email_otp' | 'google' | 'apple';
-  locale: 'en' | 'hi';
+  locale: 'en' | 'hi' | 'es' | 'de' | 'pt' | 'ja' | 'fr';
   theme: ThemeMode;
   streak_days: number;
   total_meditation_minutes: number;
