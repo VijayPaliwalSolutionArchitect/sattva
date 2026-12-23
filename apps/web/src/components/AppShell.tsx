@@ -42,11 +42,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[var(--sattva-bg-base)] text-[var(--sattva-text-primary)]">
-      {/* Subtle Ambient Top Radial Wash */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,var(--sattva-fx-glow),transparent_70%)]"
-      />
+      {/* Subtle Ambient Top & Corner Radial Glows */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        <div className="absolute -right-40 -top-40 h-[36rem] w-[36rem] rounded-full bg-[var(--sattva-fx-glow)] blur-3xl opacity-70" />
+        <div className="absolute -left-40 top-1/3 h-[28rem] w-[28rem] rounded-full bg-[var(--sattva-accent-pale)]/15 blur-3xl opacity-60" />
+      </div>
 
       {/* Desktop Glassmorphic Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/80 backdrop-blur-xl">
