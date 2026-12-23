@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bookmark,
   BookOpen,
@@ -8,11 +8,13 @@ import {
   Flame,
   Home,
   Layers,
+  Menu,
   Moon,
   Search,
   Settings,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { CommandSpotlight } from '@/components/CommandSpotlight';
@@ -26,6 +28,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const location = useLocation();
   const [spotlightOpen, setSpotlightOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navItems = [
     { to: '/', label: t.nav.home, icon: Home },
@@ -131,12 +134,78 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               to="/settings"
               aria-label="Settings"
-              className="flex size-9 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] transition hover:border-azure-300"
+              className="hidden size-9 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] transition hover:border-azure-300 sm:flex"
             >
               <Settings className="size-4" />
             </Link>
+
+            {/* Mobile Main Menu Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? 'Close main menu' : 'Open main menu'}
+              aria-expanded={mobileMenuOpen}
+              className="flex size-9 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] text-[var(--sattva-text-primary)] transition hover:border-azure-300 lg:hidden"
+            >
+              {mobileMenuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Slide-Down Main Menu */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden border-t border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/95 backdrop-blur-xl lg:hidden"
+            >
+              <nav aria-label="Mobile main menu" className="mx-auto grid max-w-6xl grid-cols-2 gap-2 px-4 py-4">
+                {navItems.map(({ to, label, icon: Icon }) => {
+                  const active =
+                    to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+                  return (
+                    <NavLink
+                      key={to}
+                      to={to}
+                      end={to === '/'}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition ${
+                        active
+                          ? 'border-azure-400/50 bg-azure-500/15 text-azure-200'
+                          : 'border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] text-[var(--sattva-text-secondary)] hover:border-azure-300/40'
+                      }`}
+                    >
+                      <Icon className={`size-4 ${active ? 'text-azure-300' : 'text-[var(--sattva-text-muted)]'}`} />
+                      <span>{label}</span>
+                    </NavLink>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setSpotlightOpen(true);
+                  }}
+                  className="flex items-center gap-2.5 rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] px-3.5 py-2.5 text-sm font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300/40"
+                >
+                  <Search className="size-4 text-azure-300" />
+                  <span>Search</span>
+                </button>
+                <Link
+                  to="/settings"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] px-3.5 py-2.5 text-sm font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300/40"
+                >
+                  <Settings className="size-4 text-[var(--sattva-text-muted)]" />
+                  <span>Settings</span>
+                </Link>
+              </nav>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       {/* Main Content */}
