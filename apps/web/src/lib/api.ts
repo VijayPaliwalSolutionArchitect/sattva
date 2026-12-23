@@ -4,6 +4,7 @@ import type {
   QuoteDTO,
   SegmentDTO,
   TalkDTO,
+  UserProfileDTO,
   WorkDTO,
 } from '@sattva/shared';
 import { webConfig } from '@/config/env';
@@ -40,7 +41,65 @@ export interface WorkDetailResponse extends WorkDTO {
   talks: TalkDTO[];
 }
 
+export interface TokenResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+}
+
 export const sattvaApi = {
+  async authGuest(deviceToken: string, locale = 'en', theme = 'dark'): Promise<TokenResponse> {
+    return fetchJson<TokenResponse>(`${webConfig.apiBaseUrl}/api/v1/auth/guest`, {
+      method: 'POST',
+      body: JSON.stringify({
+        device_token: deviceToken,
+        locale: locale === 'hi' ? 'hi' : 'en',
+        theme,
+      }),
+    });
+  },
+
+  async requestOtp(email: string): Promise<{ status: string; dev_otp_preview: string | null }> {
+    return fetchJson<{ status: string; dev_otp_preview: string | null }>(
+      `${webConfig.apiBaseUrl}/api/v1/auth/otp/request`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      },
+    );
+  },
+
+  async verifyOtp(
+    email: string,
+    code: string,
+    guestDeviceToken?: string,
+  ): Promise<TokenResponse> {
+    return fetchJson<TokenResponse>(`${webConfig.apiBaseUrl}/api/v1/auth/otp/verify`, {
+      method: 'POST',
+      body: JSON.stringify({
+        email,
+        code,
+        guest_device_token: guestDeviceToken ?? null,
+      }),
+    });
+  },
+
+  async authGoogle(idToken: string, guestDeviceToken?: string): Promise<TokenResponse> {
+    return fetchJson<TokenResponse>(`${webConfig.apiBaseUrl}/api/v1/auth/oauth/google`, {
+      method: 'POST',
+      body: JSON.stringify({
+        id_token: idToken,
+        guest_device_token: guestDeviceToken ?? null,
+      }),
+    });
+  },
+
+  async getMe(accessToken: string): Promise<UserProfileDTO> {
+    return fetchJson<UserProfileDTO>(`${webConfig.apiBaseUrl}/api/v1/me`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+  },
   async getDailyQuote(locale = 'en'): Promise<QuoteDTO> {
     try {
       return await fetchJson<QuoteDTO>(

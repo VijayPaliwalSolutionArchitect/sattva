@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { SegmentDTO, SupportedLocale, TalkDTO } from '@sattva/shared';
+import type { SegmentDTO, SupportedLocale, TalkDTO, UserProfileDTO } from '@sattva/shared';
 import { webConfig } from '@/config/env';
 
 export type ReaderFontSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -23,6 +23,7 @@ interface SattvaState {
   readerLineHeight: ReaderLineHeight;
   accessToken: string | null;
   deviceToken: string;
+  userProfile: UserProfileDTO | null;
   savedQuoteIds: string[];
   savedTalkIds: string[];
   recentSearches: string[];
@@ -44,6 +45,8 @@ interface SattvaState {
   setReaderFontSize: (size: ReaderFontSize) => void;
   setReaderLineHeight: (lh: ReaderLineHeight) => void;
   setAccessToken: (token: string | null) => void;
+  setUserProfile: (profile: UserProfileDTO | null) => void;
+  signOut: () => void;
   toggleSaveQuote: (quoteId: string) => void;
   toggleSaveTalk: (talkId: string) => void;
   addRecentSearch: (query: string) => void;
@@ -74,6 +77,7 @@ export const useSattvaStore = create<SattvaState>()(
       readerLineHeight: 'editorial',
       accessToken: null,
       deviceToken: generateDeviceToken(),
+      userProfile: null,
       savedQuoteIds: ['quote-001', 'quote-002'],
       savedTalkIds: ['talk-art-of-dying'],
       recentSearches: ['ego', 'trust', 'death and letting go'],
@@ -110,6 +114,13 @@ export const useSattvaStore = create<SattvaState>()(
       setReaderFontSize: (readerFontSize) => set({ readerFontSize }),
       setReaderLineHeight: (readerLineHeight) => set({ readerLineHeight }),
       setAccessToken: (accessToken) => set({ accessToken }),
+      setUserProfile: (userProfile) => set({ userProfile }),
+      signOut: () =>
+        set({
+          accessToken: null,
+          userProfile: null,
+          deviceToken: generateDeviceToken(),
+        }),
       toggleSaveQuote: (quoteId) =>
         set((state) => ({
           savedQuoteIds: state.savedQuoteIds.includes(quoteId)
@@ -183,6 +194,7 @@ export const useSattvaStore = create<SattvaState>()(
         readerLineHeight: state.readerLineHeight,
         accessToken: state.accessToken,
         deviceToken: state.deviceToken,
+        userProfile: state.userProfile,
         savedQuoteIds: state.savedQuoteIds,
         savedTalkIds: state.savedTalkIds,
         recentSearches: state.recentSearches,

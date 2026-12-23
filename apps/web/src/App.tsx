@@ -14,6 +14,7 @@ import { SavedPage } from '@/pages/SavedPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { TalkDetailPage } from '@/pages/TalkDetailPage';
 import { WorkDetailPage } from '@/pages/WorkDetailPage';
+import { sattvaApi } from '@/lib/api';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
 const queryClient = new QueryClient({
@@ -26,12 +27,35 @@ const queryClient = new QueryClient({
 });
 
 export function App() {
-  const theme = useSattvaStore((s) => s.theme);
+  const { theme, locale, accessToken, deviceToken, setAccessToken, setUserProfile } =
+    useSattvaStore();
 
   useEffect(() => {
     document.documentElement.classList.remove('dark', 'light');
     document.documentElement.classList.add(theme);
   }, [theme]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function initSession() {
+      try {
+        let token = accessToken;
+        if (!token) {
+          const res = await sattvaApi.authGuest(deviceToken, locale, theme);
+          token = res.access_token;
+          if (!cancelled) setAccessToken(token);
+        }
+        const profile = await sattvaApi.getMe(token);
+        if (!cancelled) setUserProfile(profile);
+      } catch {
+        // Offline-first fallback when API is unreachable
+      }
+    }
+    initSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, deviceToken, locale, theme, setAccessToken, setUserProfile]);
 
   return (
     <QueryClientProvider client={queryClient}>

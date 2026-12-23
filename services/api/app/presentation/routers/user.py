@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.schemas import (
     CollectionDTO,
     CreateCollectionDTO,
+    GoogleOAuthDTO,
     GuestAuthRequest,
     MeditationLogDTO,
     OtpRequestDTO,
@@ -59,6 +60,18 @@ async def verify_otp(
     return await UserService(db, settings).verify_email_otp(
         email=body.email,
         code=body.code,
+        guest_device_token=body.guest_device_token,
+    )
+
+
+@router.post("/auth/oauth/google", response_model=TokenResponseDTO)
+async def oauth_google(
+    body: GoogleOAuthDTO,
+    db: AsyncSession = Depends(get_db),
+    settings: SattvaSettings = Depends(get_settings),
+) -> TokenResponseDTO:
+    return await UserService(db, settings).verify_google_oauth(
+        id_token=body.id_token,
         guest_device_token=body.guest_device_token,
     )
 

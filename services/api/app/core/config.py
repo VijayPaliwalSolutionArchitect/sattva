@@ -52,7 +52,9 @@ class SattvaSettings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: [
             "http://localhost:5173",
+            "http://127.0.0.1:5173",
             "http://localhost:3000",
+            "http://127.0.0.1:3000",
             "http://localhost:8081",
         ]
     )
@@ -63,8 +65,9 @@ class SattvaSettings(BaseSettings):
     default_page_limit: int = 20
     max_page_limit: int = 100
 
-    # Feature flags
-    enable_oauth: bool = False
+    # Feature flags & OAuth
+    enable_oauth: bool = True
+    google_client_id: str = ""
     enable_video_playback: bool = True
     auto_seed_dev_data: bool = True
 

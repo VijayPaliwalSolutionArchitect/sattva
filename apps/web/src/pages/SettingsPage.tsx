@@ -1,10 +1,38 @@
+import { useState } from 'react';
+import { LogOut, UserCheck } from 'lucide-react';
 import { SUPPORTED_LANGUAGES } from '@sattva/shared';
+import { AccountAuthModal } from '@/components/AccountAuthModal';
 import { useTranslation } from '@/hooks/useTranslation';
+import { sattvaApi } from '@/lib/api';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
 export function SettingsPage() {
-  const { theme, setTheme, playbackRate, setPlaybackRate } = useSattvaStore();
+  const {
+    theme,
+    setTheme,
+    playbackRate,
+    setPlaybackRate,
+    userProfile,
+    deviceToken,
+    setAccessToken,
+    setUserProfile,
+    signOut,
+  } = useSattvaStore();
   const { t, locale, setLocale } = useTranslation();
+  const [authOpen, setAuthOpen] = useState(false);
+
+  const handleSignOut = async () => {
+    signOut();
+    try {
+      const freshToken = useSattvaStore.getState().deviceToken;
+      const tokens = await sattvaApi.authGuest(freshToken, locale, theme);
+      setAccessToken(tokens.access_token);
+      const profile = await sattvaApi.getMe(tokens.access_token);
+      setUserProfile(profile);
+    } catch {
+      // Offline guest fallback
+    }
+  };
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -12,6 +40,49 @@ export function SettingsPage() {
         <h1 className="font-serif text-3xl font-semibold md:text-4xl">{t.settings.title}</h1>
         <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">{t.settings.subtitle}</p>
       </div>
+
+      {/* Account */}
+      <section className="sattva-card space-y-4 p-6">
+        <h2 className="sattva-eyebrow text-azure-300">Account</h2>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex size-11 items-center justify-center rounded-full bg-azure-500/15 text-azure-300">
+              <UserCheck className="size-5" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold">
+                {userProfile?.email ?? userProfile?.display_name ?? 'Seeker (Guest)'}
+              </p>
+              <p className="text-xs text-[var(--sattva-text-muted)]">
+                {userProfile?.auth_provider === 'email_otp'
+                  ? 'Verified via Email OTP'
+                  : userProfile?.auth_provider === 'google'
+                    ? 'Verified via Google'
+                    : `Guest session (${deviceToken.slice(0, 12)}…)`}
+              </p>
+            </div>
+          </div>
+
+          {userProfile && userProfile.auth_provider !== 'guest' ? (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-semibold text-[var(--sattva-text-secondary)] hover:border-azure-300"
+            >
+              <LogOut className="size-3.5" />
+              Sign Out
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthOpen(true)}
+              className="rounded-full bg-gradient-to-r from-azure-500 to-azure-300 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-md shadow-azure-500/25"
+            >
+              Sign In / Sync
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* Appearance */}
       <section className="sattva-card space-y-4 p-6">
@@ -93,6 +164,8 @@ export function SettingsPage() {
           Version 1.0.0 · 7 Languages · Azure Design System
         </p>
       </section>
+
+      <AccountAuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
     </div>
   );
 }

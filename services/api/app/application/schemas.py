@@ -126,6 +126,11 @@ class OtpVerifyDTO(BaseModel):
     guest_device_token: str | None = None
 
 
+class GoogleOAuthDTO(BaseModel):
+    id_token: str = Field(min_length=10)
+    guest_device_token: str | None = None
+
+
 class TokenResponseDTO(BaseModel):
     access_token: str
     refresh_token: str

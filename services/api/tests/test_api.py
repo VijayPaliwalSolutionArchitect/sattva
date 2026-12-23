@@ -104,3 +104,52 @@ async def test_guest_auth_save_meditation_and_otp_upgrade(client: AsyncClient) -
     )
     assert upgraded_saved.status_code == 200
     assert any(item["id"] == saved_id for item in upgraded_saved.json())
+
+
+@pytest.mark.asyncio
+async def test_google_oauth_rejects_invalid_and_accepts_verified_token(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    # 1. Invalid token must be rejected cleanly with 401 AUTH_401
+    bad_res = await client.post(
+        "/api/v1/auth/oauth/google",
+        json={"id_token": "invalid-google-token-12345"},
+    )
+    assert bad_res.status_code == 401
+    assert bad_res.json()["code"] == "AUTH_401"
+
+    # 2. Mock Google tokeninfo verification for valid token
+    class MockResponse:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {
+                "email": "arjun@sattva.app",
+                "email_verified": "true",
+                "name": "Arjun",
+                "aud": "",
+            }
+
+    orig_get = httpx.AsyncClient.get
+
+    async def mock_get(self, url, *args, **kwargs):
+        if "oauth2.googleapis.com" in str(url):
+            return MockResponse()
+        return await orig_get(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", mock_get)
+
+    ok_res = await client.post(
+        "/api/v1/auth/oauth/google",
+        json={"id_token": "valid-mock-google-id-token-12345"},
+    )
+    assert ok_res.status_code == 200
+    jwt_token = ok_res.json()["access_token"]
+
+    me_res = await client.get("/api/v1/me", headers={"Authorization": f"Bearer {jwt_token}"})
+    assert me_res.status_code == 200
+    assert me_res.json()["email"] == "arjun@sattva.app"
+    assert me_res.json()["auth_provider"] == "google"
