@@ -121,7 +121,7 @@ export function HomePage() {
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          className={`relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-azure-300/35 bg-gradient-to-br ${rhythm.glow} p-6 text-white shadow-2xl shadow-azure-500/20 md:col-span-8 md:p-8`}
+          className="sattva-hero-gradient relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-azure-300/35 p-6 text-white shadow-2xl shadow-azure-500/20 md:col-span-8 md:p-8"
         >
           <div className="flex items-center justify-between">
             <span className="sattva-eyebrow inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 backdrop-blur-sm">

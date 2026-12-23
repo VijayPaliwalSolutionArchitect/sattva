@@ -7,11 +7,12 @@ export default {
     extend: {
       colors: {
         azure: {
-          50: '#E6F2FF',
-          200: '#66B2FF',
-          300: '#339DFF',
-          500: '#007FFF',
-          700: '#0057B8',
+          50: 'rgb(var(--sattva-accent-50) / <alpha-value>)',
+          200: 'rgb(var(--sattva-accent-200) / <alpha-value>)',
+          300: 'rgb(var(--sattva-accent-300) / <alpha-value>)',
+          400: 'rgb(var(--sattva-accent-400) / <alpha-value>)',
+          500: 'rgb(var(--sattva-accent-500) / <alpha-value>)',
+          700: 'rgb(var(--sattva-accent-700) / <alpha-value>)',
         },
         ink: {
           950: '#0A1626',

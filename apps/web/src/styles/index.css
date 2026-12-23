@@ -22,6 +22,12 @@
   --sattva-accent-deep: #0078d4;
   --sattva-accent-light: #50e6ff;
   --sattva-accent-pale: #6d8bff;
+  --sattva-accent-50: 230 242 255;
+  --sattva-accent-200: 102 178 255;
+  --sattva-accent-300: 51 157 255;
+  --sattva-accent-400: 45 160 255;
+  --sattva-accent-500: 0 127 255;
+  --sattva-accent-700: 0 87 184;
   --sattva-fx-glow: rgba(80, 230, 255, 0.22);
   --sattva-fx-ring-1: #50e6ff;
   --sattva-fx-ring-2: #2da0ff;
@@ -42,6 +48,12 @@ html.light {
   --sattva-accent-deep: #b45309;
   --sattva-accent-light: #ffb547;
   --sattva-accent-pale: #ff5f6d;
+  --sattva-accent-50: 255 247 237;
+  --sattva-accent-200: 180 83 9;
+  --sattva-accent-300: 217 93 22;
+  --sattva-accent-400: 234 88 12;
+  --sattva-accent-500: 217 93 22;
+  --sattva-accent-700: 154 52 18;
   --sattva-fx-glow: rgba(255, 138, 61, 0.2);
   --sattva-fx-ring-1: #ffb547;
   --sattva-fx-ring-2: #ff5f6d;

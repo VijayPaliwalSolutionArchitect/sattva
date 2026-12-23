@@ -45,7 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Subtle Ambient Top Radial Wash */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,rgba(0,127,255,0.12),transparent_70%)]"
+        className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_top,var(--sattva-fx-glow),transparent_70%)]"
       />
 
       {/* Desktop Glassmorphic Top Bar */}
