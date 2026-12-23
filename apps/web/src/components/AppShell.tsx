@@ -48,8 +48,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Desktop Glassmorphic Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:px-6">
-          <Link to="/" className="font-serif text-2xl font-semibold tracking-tight">
-            Sattva<span className="text-azure-500">.</span>
+          <Link to="/" className="flex items-center gap-2.5 font-serif text-2xl font-semibold tracking-tight">
+            <img
+              src="/brand/logo.png"
+              alt="Sattva Brand Logo"
+              className="size-8 rounded-lg bg-white/95 object-contain p-0.5 shadow-xs"
+            />
+            <span>
+              Sattva<span className="text-azure-500">.</span>
+            </span>
           </Link>
 
           <nav aria-label="Main navigation" className="hidden items-center gap-0.5 lg:flex">
