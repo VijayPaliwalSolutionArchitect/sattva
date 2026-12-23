@@ -22,3 +22,7 @@ Real rendered captures taken from the live Sattva stack (`services/api` + `servi
 | `16-quote-card-studio-desktop.png` | Desktop | Quote Card Studio (1080×1350 / 1080×1920 PNG Generator) |
 | `17-settings-7-languages-desktop.png` | Desktop | Settings 7-Language Selector (`en/hi/es/de/pt/ja/fr`) |
 | `18-home-hindi-desktop.png` | Desktop | Home Bento Dashboard in Hindi (`हिन्दी`) |
+| `19-revamped-home-desktop.png` | Desktop | Revamped Home Bento (Spotlight Cards, Paths, Journal, `⌘K`) |
+| `20-command-spotlight-desktop.png` | Desktop | Global Command Spotlight (`⌘K` / `Ctrl+K`) |
+| `21-sattva-paths-desktop.png` | Desktop | Sattva Paths (*7 Days Beyond Fear* & *14 Days of Heart*) |
+| `22-contemplation-journal-desktop.png` | Desktop | Private Contemplation Journal with Mood Tags & Markdown Export |

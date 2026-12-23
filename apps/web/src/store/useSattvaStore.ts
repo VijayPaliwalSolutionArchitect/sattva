@@ -5,6 +5,16 @@ import { webConfig } from '@/config/env';
 
 export type ReaderFontSize = 'sm' | 'md' | 'lg' | 'xl';
 export type ReaderLineHeight = 'compact' | 'editorial' | 'airy';
+export type JournalMood = 'Stillness' | 'Clarity' | 'Gratitude' | 'Release';
+
+export interface JournalEntry {
+  id: string;
+  createdAt: string;
+  mood: JournalMood;
+  title: string;
+  body: string;
+  referenceLabel?: string;
+}
 
 interface SattvaState {
   theme: 'dark' | 'light';
@@ -18,6 +28,8 @@ interface SattvaState {
   recentSearches: string[];
   streakDays: number;
   totalMeditationMinutes: number;
+  completedPathDays: Record<string, number[]>;
+  journalEntries: JournalEntry[];
 
   // Persistent Audio Player State
   activeTalk: TalkDTO | null;
@@ -37,6 +49,9 @@ interface SattvaState {
   addRecentSearch: (query: string) => void;
   clearRecentSearches: () => void;
   recordMeditation: (minutes: number) => void;
+  togglePathDay: (pathId: string, day: number) => void;
+  addJournalEntry: (entry: Omit<JournalEntry, 'id' | 'createdAt'>) => void;
+  deleteJournalEntry: (id: string) => void;
 
   playTalk: (talk: TalkDTO, segments?: SegmentDTO[], startSec?: number) => void;
   setIsPlaying: (playing: boolean) => void;
@@ -64,6 +79,17 @@ export const useSattvaStore = create<SattvaState>()(
       recentSearches: ['ego', 'trust', 'death and letting go'],
       streakDays: 12,
       totalMeditationMinutes: 140,
+      completedPathDays: { 'beyond-fear': [1, 2] },
+      journalEntries: [
+        {
+          id: 'j-seed-1',
+          createdAt: '2026-12-22T07:30:00Z',
+          mood: 'Stillness',
+          title: 'Morning sitting after Dynamic',
+          body: 'Noticed how quickly restlessness settles when I stop fighting the mind and simply watch.',
+          referenceLabel: 'OSHO · The Art of Dying',
+        },
+      ],
 
       activeTalk: null,
       activeSegments: [],
@@ -109,6 +135,31 @@ export const useSattvaStore = create<SattvaState>()(
           streakDays: state.streakDays + 1,
           totalMeditationMinutes: state.totalMeditationMinutes + minutes,
         })),
+      togglePathDay: (pathId, day) =>
+        set((state) => {
+          const current = state.completedPathDays[pathId] ?? [];
+          const next = current.includes(day)
+            ? current.filter((d) => d !== day)
+            : [...current, day].sort((a, b) => a - b);
+          return {
+            completedPathDays: { ...state.completedPathDays, [pathId]: next },
+          };
+        }),
+      addJournalEntry: (entry) =>
+        set((state) => ({
+          journalEntries: [
+            {
+              ...entry,
+              id: `j-${Date.now()}`,
+              createdAt: new Date().toISOString(),
+            },
+            ...state.journalEntries,
+          ],
+        })),
+      deleteJournalEntry: (id) =>
+        set((state) => ({
+          journalEntries: state.journalEntries.filter((e) => e.id !== id),
+        })),
 
       playTalk: (talk, segments = [], startSec = 0) =>
         set({
@@ -137,6 +188,8 @@ export const useSattvaStore = create<SattvaState>()(
         recentSearches: state.recentSearches,
         streakDays: state.streakDays,
         totalMeditationMinutes: state.totalMeditationMinutes,
+        completedPathDays: state.completedPathDays,
+        journalEntries: state.journalEntries,
         playbackRate: state.playbackRate,
       }),
     },

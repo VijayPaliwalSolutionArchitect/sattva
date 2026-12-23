@@ -6,7 +6,9 @@ import { ArchivePage } from '@/pages/ArchivePage';
 import { AskPage } from '@/pages/AskPage';
 import { CorpusPage } from '@/pages/CorpusPage';
 import { HomePage } from '@/pages/HomePage';
+import { JournalPage } from '@/pages/JournalPage';
 import { MeditationsPage } from '@/pages/MeditationsPage';
+import { PathsPage } from '@/pages/PathsPage';
 import { ReadingRoomPage } from '@/pages/ReadingRoomPage';
 import { SavedPage } from '@/pages/SavedPage';
 import { SettingsPage } from '@/pages/SettingsPage';
@@ -43,6 +45,8 @@ export function App() {
             <Route path="/work/:slug" element={<WorkDetailPage />} />
             <Route path="/talk/:id" element={<TalkDetailPage />} />
             <Route path="/meditations" element={<MeditationsPage />} />
+            <Route path="/paths" element={<PathsPage />} />
+            <Route path="/journal" element={<JournalPage />} />
             <Route path="/saved" element={<SavedPage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/settings" element={<SettingsPage />} />

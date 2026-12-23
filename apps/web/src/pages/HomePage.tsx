@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   Bookmark,
+  Compass,
+  Feather,
   Flame,
   Headphones,
   Play,
@@ -11,9 +14,18 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { QuoteCardStudioModal } from '@/components/QuoteCardStudioModal';
+import { SpotlightCard } from '@/components/ui/SpotlightCard';
 import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
 import { useSattvaStore } from '@/store/useSattvaStore';
+
+function getTimeOfDayRhythm() {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 10) return { label: 'Dawn Stillness', glow: 'from-[#0D2B4E] via-[#0057B8] to-[#339DFF]' };
+  if (hour >= 10 && hour < 17) return { label: 'Midday Clarity', glow: 'from-[#0A2540] via-[#0057B8] to-[#007FFF]' };
+  if (hour >= 17 && hour < 21) return { label: 'Evening Quiet', glow: 'from-[#091C36] via-[#004A99] to-[#007FFF]' };
+  return { label: 'Night Witness', glow: 'from-[#060E19] via-[#0D2B4E] to-[#0057B8]' };
+}
 
 export function HomePage() {
   const {
@@ -24,11 +36,15 @@ export function HomePage() {
     activeTalk,
     currentTimeSec,
     playTalk,
+    completedPathDays,
+    journalEntries,
   } = useSattvaStore();
   const { t } = useTranslation();
+  const prefersReducedMotion = useReducedMotion();
   const [studioOpen, setStudioOpen] = useState(false);
 
   const apiLocale = locale === 'hi' ? 'hi' : 'en';
+  const rhythm = getTimeOfDayRhythm();
 
   const { data: dailyQuote } = useQuery({
     queryKey: ['dailyQuote', apiLocale],
@@ -47,6 +63,15 @@ export function HomePage() {
   }).format(new Date());
 
   const isQuoteSaved = dailyQuote ? savedQuoteIds.includes(dailyQuote.id) : false;
+  const fearPathDone = (completedPathDays['beyond-fear'] ?? []).length;
+
+  const handlePlayQuoteMoment = async () => {
+    const targetTalkId = dailyQuote?.talk_id ?? dailyTalk?.id;
+    if (!targetTalkId) return;
+    const talk = await sattvaApi.getTalkDetail(targetTalkId);
+    const segments = await sattvaApi.getTalkSegments(talk.id);
+    playTalk(talk, segments, (dailyQuote?.start_ms ?? 0) / 1000);
+  };
 
   const handlePlayTodayTalk = async () => {
     if (!dailyTalk) return;
@@ -57,30 +82,46 @@ export function HomePage() {
   return (
     <div className="space-y-6">
       {/* Greeting Header */}
-      <div className="flex items-end justify-between">
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+        className="flex flex-wrap items-end justify-between gap-4"
+      >
         <div>
           <p className="sattva-eyebrow text-azure-300">
-            {t.home.eyebrowPrefix} · {todayLabel}
+            {t.home.eyebrowPrefix} · {todayLabel} · {rhythm.label}
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold tracking-tight md:text-4xl">
             {t.home.heading}
             <span className="text-azure-500">.</span>
           </h1>
         </div>
-        <Link
-          to="/archive"
-          className="hidden rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-medium text-[var(--sattva-text-secondary)] hover:border-azure-300 sm:inline-flex"
-        >
-          {t.home.browseArchive}
-        </Link>
-      </div>
+        <div className="flex items-center gap-2">
+          <Link
+            to="/paths"
+            className="rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300"
+          >
+            Sattva Paths
+          </Link>
+          <Link
+            to="/archive"
+            className="hidden rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300 sm:inline-flex"
+          >
+            {t.home.browseArchive}
+          </Link>
+        </div>
+      </motion.div>
 
       {/* Bento Grid */}
       <div className="grid gap-4 md:grid-cols-12">
-        {/* Hero Quote of the Day */}
-        <section
+        {/* Hero Quote of the Day (8 cols) */}
+        <motion.section
           aria-label={t.home.quoteOfDay}
-          className="sattva-hero-gradient relative flex flex-col justify-between overflow-hidden rounded-[20px] border border-azure-300/35 p-6 text-white shadow-2xl shadow-azure-500/20 md:col-span-8 md:p-8"
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          className={`relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-azure-300/35 bg-gradient-to-br ${rhythm.glow} p-6 text-white shadow-2xl shadow-azure-500/20 md:col-span-8 md:p-8`}
         >
           <div className="flex items-center justify-between">
             <span className="sattva-eyebrow inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 backdrop-blur-sm">
@@ -96,7 +137,7 @@ export function HomePage() {
 
           <div className="my-8">
             <Link to={dailyQuote ? `/quote/${dailyQuote.id}` : '/archive'}>
-              <blockquote className="font-serif text-2xl italic leading-snug md:text-4xl">
+              <blockquote className="font-serif text-2xl italic leading-snug transition hover:opacity-95 md:text-4xl">
                 “{dailyQuote?.text ?? 'Be — don’t try to become. Acceptness is the door to your being.'}”
               </blockquote>
             </Link>
@@ -109,9 +150,10 @@ export function HomePage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handlePlayTodayTalk}
-                aria-label="Listen to source talk"
-                className="flex size-11 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
+                onClick={handlePlayQuoteMoment}
+                aria-label="Listen to quote moment"
+                title="Play exact moment in talk"
+                className="flex size-11 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 active:scale-95"
               >
                 <Volume2 className="size-4" />
               </button>
@@ -120,7 +162,7 @@ export function HomePage() {
                   type="button"
                   onClick={() => toggleSaveQuote(dailyQuote.id)}
                   aria-label={isQuoteSaved ? 'Remove quote from saved' : 'Save quote'}
-                  className="flex size-11 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
+                  className="flex size-11 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 active:scale-95"
                 >
                   <Bookmark
                     className={`size-4 ${isQuoteSaved ? 'fill-white text-white' : ''}`}
@@ -132,7 +174,7 @@ export function HomePage() {
                   type="button"
                   onClick={() => setStudioOpen(true)}
                   aria-label="Open Quote Card Studio"
-                  className="flex size-11 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25"
+                  className="flex size-11 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 active:scale-95"
                 >
                   <Share2 className="size-4" />
                 </button>
@@ -147,97 +189,136 @@ export function HomePage() {
               {t.home.askCompanion}
             </Link>
           </div>
-        </section>
+        </motion.section>
 
-        {/* Right Column Bento Stack */}
+        {/* Right Column Bento Stack (4 cols) */}
         <div className="grid gap-4 md:col-span-4">
-          <Link
-            to="/meditations"
-            className="sattva-card flex flex-col justify-between p-5 transition hover:border-azure-300/60"
-          >
-            <div className="flex items-center justify-between">
-              <span className="sattva-eyebrow text-azure-300">{t.home.meditateEyebrow}</span>
-              <span className="rounded-full bg-azure-500/15 px-2.5 py-0.5 text-[11px] font-medium text-azure-200">
-                10 Guided
-              </span>
-            </div>
-            <div className="mt-4">
-              <h2 className="font-serif text-xl font-semibold">OSHO Dynamic</h2>
-              <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
-                {t.home.meditateMeta}
-              </p>
-            </div>
-          </Link>
+          <SpotlightCard delay={0.06} className="p-5">
+            <Link to="/meditations" className="flex h-full flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="sattva-eyebrow flex items-center gap-1.5 text-azure-300">
+                  <Compass className="size-3.5" />
+                  {t.home.meditateEyebrow}
+                </span>
+                <span className="rounded-full bg-azure-500/15 px-2.5 py-0.5 text-[11px] font-medium text-azure-200">
+                  Ambient + Bells
+                </span>
+              </div>
+              <div className="mt-4">
+                <h2 className="font-serif text-xl font-semibold">OSHO Dynamic</h2>
+                <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
+                  {t.home.meditateMeta}
+                </p>
+              </div>
+            </Link>
+          </SpotlightCard>
 
-          <div className="sattva-card flex items-center justify-between p-5">
-            <div>
-              <span className="sattva-eyebrow text-azure-300">{t.home.streakEyebrow}</span>
-              <p className="mt-1 font-serif text-2xl font-semibold tabular-nums">
-                {streakDays} {t.home.streakDaysSuffix}
-              </p>
-              <p className="text-xs text-[var(--sattva-text-muted)]">{t.home.streakSubtext}</p>
+          <SpotlightCard delay={0.12} className="p-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="sattva-eyebrow text-azure-300">{t.home.streakEyebrow}</span>
+                <p className="mt-1 font-serif text-2xl font-semibold tabular-nums">
+                  {streakDays} {t.home.streakDaysSuffix}
+                </p>
+                <p className="text-xs text-[var(--sattva-text-muted)]">{t.home.streakSubtext}</p>
+              </div>
+              <div className="flex size-12 items-center justify-center rounded-2xl bg-azure-500/15 text-azure-300">
+                <Flame className="size-6" />
+              </div>
             </div>
-            <div className="flex size-12 items-center justify-center rounded-2xl bg-azure-500/15 text-azure-300">
-              <Flame className="size-6" />
-            </div>
-          </div>
+          </SpotlightCard>
         </div>
 
-        {/* Today's Talk */}
+        {/* Today's Talk (6 cols) */}
         {dailyTalk && (
-          <section className="sattva-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center md:col-span-7">
-            <div className="space-y-2">
-              <span className="sattva-eyebrow inline-flex items-center gap-1.5 text-azure-300">
-                <Headphones className="size-3.5" />
-                {t.home.todaysTalk} · {Math.round(dailyTalk.duration_sec / 60)} min ·{' '}
-                {dailyTalk.language.toUpperCase()}
-              </span>
-              <Link to={`/talk/${dailyTalk.id}`} className="block">
-                <h2 className="font-serif text-2xl font-semibold hover:text-azure-300">
-                  {dailyTalk.title}
-                </h2>
-              </Link>
-              <p className="line-clamp-2 text-sm text-[var(--sattva-text-secondary)]">
-                {dailyTalk.summary}
-              </p>
+          <SpotlightCard delay={0.16} className="p-6 md:col-span-6">
+            <div className="flex h-full flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="space-y-2">
+                <span className="sattva-eyebrow inline-flex items-center gap-1.5 text-azure-300">
+                  <Headphones className="size-3.5" />
+                  {t.home.todaysTalk} · {Math.round(dailyTalk.duration_sec / 60)} min ·{' '}
+                  {dailyTalk.language.toUpperCase()}
+                </span>
+                <Link to={`/talk/${dailyTalk.id}`} className="block">
+                  <h2 className="font-serif text-2xl font-semibold hover:text-azure-300">
+                    {dailyTalk.title}
+                  </h2>
+                </Link>
+                <p className="line-clamp-2 text-sm text-[var(--sattva-text-secondary)]">
+                  {dailyTalk.summary}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handlePlayTodayTalk}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-azure-500 to-azure-300 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-white shadow-lg shadow-azure-500/25 transition hover:brightness-110 active:scale-95"
+              >
+                <Play className="size-4 fill-white" />
+                {t.home.listenNow}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handlePlayTodayTalk}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-azure-500 to-azure-300 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-white shadow-lg shadow-azure-500/25 transition hover:brightness-110"
-            >
-              <Play className="size-4 fill-white" />
-              {t.home.listenNow}
-            </button>
-          </section>
+          </SpotlightCard>
         )}
 
-        {/* Continue Listening */}
-        <section className="sattva-card flex flex-col justify-between p-6 md:col-span-5">
-          <span className="sattva-eyebrow text-azure-300">{t.home.continueListening}</span>
-          {activeTalk ? (
-            <div className="mt-2">
-              <p className="font-serif text-lg font-medium">{activeTalk.title}</p>
-              <p className="mt-1 text-xs tabular-nums text-[var(--sattva-text-muted)]">
-                {Math.floor(currentTimeSec / 60)}m listened ·{' '}
-                {Math.max(0, Math.floor((activeTalk.duration_sec - currentTimeSec) / 60))}m left
-              </p>
-            </div>
-          ) : (
-            <div className="mt-2">
-              <p className="font-serif text-lg font-medium">Love Beyond Jealousy</p>
+        {/* Sattva Paths Progress Bento (3 cols) */}
+        <SpotlightCard delay={0.2} className="p-6 md:col-span-3">
+          <Link to="/paths" className="flex h-full flex-col justify-between">
+            <div>
+              <span className="sattva-eyebrow text-azure-300">Sattva Paths</span>
+              <h2 className="mt-1.5 font-serif text-lg font-semibold">7 Days Beyond Fear</h2>
               <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
-                The Book of Woman · 35 min
+                Day {Math.min(7, fearPathDone + 1)} of 7 · {fearPathDone}/7 completed
               </p>
             </div>
-          )}
-          <Link
-            to="/corpus"
-            className="mt-4 text-xs font-semibold uppercase tracking-wider text-azure-300 hover:underline"
-          >
-            {t.home.exploreCorpus}
+            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-azure-500/20">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-azure-500 to-azure-200"
+                style={{ width: `${Math.round((fearPathDone / 7) * 100)}%` }}
+              />
+            </div>
           </Link>
-        </section>
+        </SpotlightCard>
+
+        {/* Private Journal Bento (3 cols) */}
+        <SpotlightCard delay={0.24} className="p-6 md:col-span-3">
+          <Link to="/journal" className="flex h-full flex-col justify-between">
+            <div>
+              <span className="sattva-eyebrow inline-flex items-center gap-1.5 text-azure-300">
+                <Feather className="size-3.5" />
+                Contemplation Journal
+              </span>
+              <p className="mt-2 font-serif text-lg font-medium">
+                {journalEntries[0]?.title ?? 'Write a morning reflection'}
+              </p>
+            </div>
+            <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-azure-300">
+              {journalEntries.length} private {journalEntries.length === 1 ? 'note' : 'notes'} →
+            </p>
+          </Link>
+        </SpotlightCard>
+
+        {/* Continue Listening Full-Width Strip */}
+        <SpotlightCard delay={0.28} className="p-5 md:col-span-12">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="sattva-eyebrow text-azure-300">{t.home.continueListening}</span>
+              <span className="font-serif text-base font-medium">
+                {activeTalk ? activeTalk.title : 'Love Beyond Jealousy'}
+              </span>
+              <span className="text-xs tabular-nums text-[var(--sattva-text-muted)]">
+                {activeTalk
+                  ? `${Math.floor(currentTimeSec / 60)}m listened`
+                  : 'The Book of Woman · 35 min'}
+              </span>
+            </div>
+            <Link
+              to="/corpus"
+              className="text-xs font-semibold uppercase tracking-wider text-azure-300 hover:underline"
+            >
+              {t.home.exploreCorpus}
+            </Link>
+          </div>
+        </SpotlightCard>
       </div>
 
       {dailyQuote && (
