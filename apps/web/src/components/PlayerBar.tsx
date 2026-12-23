@@ -283,13 +283,23 @@ export function PlayerBar() {
       {/* Persistent Mini Player Bar */}
       <div className="fixed bottom-20 left-3 right-3 z-40 mx-auto max-w-3xl md:bottom-4">
         <div className="sattva-card-elevated overflow-hidden shadow-xl shadow-black/40 backdrop-blur-lg">
-          <div className="h-0.5 w-full bg-azure-500/20">
+          {/* Interactive Seekable Progress Scrubber */}
+          <div className="group relative flex h-3 w-full cursor-pointer items-center bg-azure-500/15 px-0">
             <div
-              className="h-full bg-gradient-to-r from-azure-500 to-azure-200 transition-all"
+              className="pointer-events-none absolute left-0 top-0 h-1 bg-gradient-to-r from-azure-500 via-cyan-400 to-azure-200 transition-all group-hover:h-1.5"
               style={{ width: `${progressPct}%` }}
             />
+            <input
+              type="range"
+              aria-label="Seek lecture position"
+              min={0}
+              max={Math.max(1, activeTalk.duration_sec)}
+              value={currentTimeSec}
+              onChange={(e) => seekTo(Number(e.target.value))}
+              className="relative z-10 h-3 w-full cursor-pointer appearance-none bg-transparent accent-azure-400 opacity-0 group-hover:opacity-100 focus:opacity-100"
+            />
           </div>
-          <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-2 px-4 py-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setPlayerExpanded(true)}
@@ -308,20 +318,38 @@ export function PlayerBar() {
               </div>
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => seekTo(currentTimeSec - 15)}
+                aria-label="Rewind 15 seconds"
+                title="Rewind 15s"
+                className="flex size-8 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-muted)] transition hover:border-azure-400 hover:text-[var(--sattva-text-primary)]"
+              >
+                <RotateCcw className="size-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => setIsPlaying(!isPlaying)}
                 aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-                className="flex size-9 items-center justify-center rounded-full bg-azure-500 text-white"
+                className="flex size-9 items-center justify-center rounded-full bg-azure-500 text-white shadow-md shadow-azure-500/30 transition active:scale-95"
               >
                 {isPlaying ? <Pause className="size-4" /> : <Play className="ml-0.5 size-4" />}
               </button>
               <button
                 type="button"
+                onClick={() => seekTo(currentTimeSec + 30)}
+                aria-label="Forward 30 seconds"
+                title="Forward 30s"
+                className="flex size-8 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-muted)] transition hover:border-azure-400 hover:text-[var(--sattva-text-primary)]"
+              >
+                <RotateCw className="size-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => setPlayerExpanded(true)}
                 aria-label="Expand player"
-                className="flex size-9 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)]"
+                className="flex size-8 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] sm:size-9"
               >
                 <ChevronUp className="size-4" />
               </button>
@@ -329,7 +357,7 @@ export function PlayerBar() {
                 type="button"
                 onClick={closePlayer}
                 aria-label="Close player"
-                className="flex size-9 items-center justify-center rounded-full text-[var(--sattva-text-muted)] hover:text-white"
+                className="flex size-8 items-center justify-center rounded-full text-[var(--sattva-text-muted)] hover:text-white sm:size-9"
               >
                 <X className="size-4" />
               </button>
