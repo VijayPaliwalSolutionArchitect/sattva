@@ -124,7 +124,7 @@ export function HomePage() {
           <p className="sattva-eyebrow text-azure-300">
             {t.home.eyebrowPrefix} · {todayLabel} · {rhythm.label}
           </p>
-          <h1 className="mt-1 font-serif text-3xl font-semibold tracking-tight md:text-4xl">
+          <h1 className="mt-1 font-display text-4xl font-semibold italic tracking-tight md:text-5xl">
             {t.home.heading}
             <span className="text-azure-500">.</span>
           </h1>
@@ -380,19 +380,19 @@ export function HomePage() {
           </Link>
         </SpotlightCard>
 
-        {/* Continue Listening Full-Width Strip */}
-        <SpotlightCard delay={0.28} className="p-5 md:col-span-12">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+        {/* Continue Listening & Featured Media Library Bento (12 cols split) */}
+        <SpotlightCard delay={0.28} className="p-6 md:col-span-6">
+          <div className="flex h-full flex-col justify-between gap-3">
+            <div>
               <span className="sattva-eyebrow text-azure-300">{t.home.continueListening}</span>
-              <span className="font-serif text-base font-medium">
+              <p className="mt-1.5 font-serif text-xl font-medium">
                 {activeTalk ? activeTalk.title : 'Love Beyond Jealousy'}
-              </span>
-              <span className="text-xs tabular-nums text-[var(--sattva-text-muted)]">
+              </p>
+              <p className="mt-1 text-xs tabular-nums text-[var(--sattva-text-muted)]">
                 {activeTalk
-                  ? `${Math.floor(currentTimeSec / 60)}m listened`
-                  : 'The Book of Woman · 35 min'}
-              </span>
+                  ? `${Math.floor(currentTimeSec / 60)}m listened · Audio + Synced Transcript`
+                  : 'The Book of Woman · 35 min · Audio + Transcript'}
+              </p>
             </div>
             <Link
               to="/corpus"
@@ -400,6 +400,40 @@ export function HomePage() {
             >
               {t.home.exploreCorpus}
             </Link>
+          </div>
+        </SpotlightCard>
+
+        {/* New Rich Bento Card: Curated Media & Series Explorer */}
+        <SpotlightCard delay={0.32} className="p-6 md:col-span-6">
+          <div className="flex h-full flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="sattva-eyebrow text-azure-300">Media &amp; Discourses</span>
+                <span className="rounded-full bg-azure-500/15 px-2.5 py-0.5 text-[11px] font-medium text-azure-200">
+                  100+ Quotes · Audio · Text
+                </span>
+              </div>
+              <h2 className="mt-1.5 font-display text-2xl font-semibold italic">
+                From Death to Deathlessness
+              </h2>
+              <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
+                10-Talk Flagship Series · Chapters, Live Synced Transcripts &amp; PDF Read Mode
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                to="/work/from-death-to-deathlessness"
+                className="rounded-full bg-azure-500/15 px-3.5 py-1.5 text-xs font-semibold text-azure-300 hover:bg-azure-500/25"
+              >
+                Open Series →
+              </Link>
+              <Link
+                to="/wisdom-graph"
+                className="rounded-full border border-[var(--sattva-border-subtle)] px-3.5 py-1.5 text-xs font-medium text-[var(--sattva-text-secondary)] hover:border-azure-300"
+              >
+                Explore 40 Themes
+              </Link>
+            </div>
           </div>
         </SpotlightCard>
       </div>

@@ -90,16 +90,22 @@ export function SettingsPage() {
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium">{t.settings.themeLabel}</span>
           <div className="flex rounded-full border border-[var(--sattva-border-subtle)] p-1">
-            {(['dark', 'light'] as const).map((mode) => (
+            {(
+              [
+                { mode: 'dark' as const, label: 'Azure' },
+                { mode: 'light' as const, label: 'Amber' },
+              ] as const
+            ).map(({ mode, label }) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => setTheme(mode)}
+                aria-label={mode}
                 className={`rounded-full px-4 py-1 text-xs font-semibold uppercase tracking-wider transition ${
                   theme === mode ? 'bg-azure-500 text-white' : 'text-[var(--sattva-text-muted)]'
                 }`}
               >
-                {mode}
+                {label}
               </button>
             ))}
           </div>

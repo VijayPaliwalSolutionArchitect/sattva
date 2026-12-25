@@ -162,3 +162,28 @@ html.light .sattva-hero-gradient {
   outline: 2px solid var(--sattva-accent-light);
   outline-offset: 2px;
 }
+
+/* Clean Read-Mode / Print-to-PDF styling */
+@media print {
+  header,
+  nav,
+  .no-print,
+  button {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0a1626 !important;
+  }
+  main {
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+  .sattva-card,
+  .sattva-card-elevated {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0a1626 !important;
+    box-shadow: none !important;
+  }
+}

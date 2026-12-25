@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Bookmark, Copy, Image as ImageIcon, Play, Sparkles, Type } from 'lucide-react';
+import { ArrowLeft, Bookmark, Copy, FileText, Image as ImageIcon, Play, Sparkles, Type } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QuoteCard } from '@/components/QuoteCard';
 import { QuoteCardStudioModal } from '@/components/QuoteCardStudioModal';
@@ -93,6 +93,15 @@ export function ReadingRoomPage() {
             }`}
           >
             <Type className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            aria-label="Read Mode PDF"
+            title="Read Mode / Save as PDF"
+            className="flex size-10 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] hover:border-azure-300"
+          >
+            <FileText className="size-4" />
           </button>
           <button
             type="button"
@@ -213,6 +222,15 @@ export function ReadingRoomPage() {
             </span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => window.print()}
+            aria-label="Read Mode PDF"
+            title="Read Mode / Save as PDF"
+            className="flex size-10 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] hover:border-azure-300"
+          >
+            <FileText className="size-4" />
+          </button>
           <button
             type="button"
             onClick={() => setStudioOpen(true)}

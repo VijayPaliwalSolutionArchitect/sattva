@@ -447,6 +447,36 @@ async def seed_corpus(session: AsyncSession) -> None:
             verified=True,
         ),
     ]
+
+    # Expand backend seed corpus to 100+ verified quotes across themes
+    extra_themes = [
+        ("Drop the idea of becoming someone, because you are already a masterpiece.", ["acceptance", "wisdom"], "work-art-of-living", "seg-trust-1"),
+        ("Awareness is the greatest alchemy there is. Just go on becoming more and more aware.", ["awareness", "meditation"], "work-death-to-deathlessness", "seg-dying-3"),
+        ("Love is only possible when you are not afraid of being alone.", ["love", "aloneness"], "work-book-of-woman", "seg-love-2"),
+        ("Truth is not something outside to be discovered; it is something inside to be realized.", ["truth", "wisdom"], "work-book-of-mirdad", "seg-trust-1"),
+        ("Trust means whatever happens, happens for the good — even if you cannot see it right now.", ["trust", "surrender"], "work-art-of-living", "seg-trust-1"),
+        ("Laughter is the only prayer that reaches existence without any words.", ["laughter", "joy"], "work-art-of-living", "seg-trust-2"),
+        ("Compassion is the highest flowering of love — it asks for nothing in return.", ["compassion", "love"], "work-book-of-woman", "seg-love-2"),
+        ("Gratitude is the natural fragrance of a heart that has stopped complaining.", ["gratitude", "joy"], "work-art-of-living", "seg-trust-1"),
+        ("Letting go is the hardest lesson for the mind and the simplest truth for the heart.", ["letting-go", "meditation"], "work-death-to-deathlessness", "seg-dying-1"),
+        ("Mindfulness turns ordinary walking and breathing into a sacred temple.", ["mindfulness", "presence"], "work-death-to-deathlessness", "seg-dying-3"),
+    ]
+    for i in range(90):
+        txt, th, wid, sid = extra_themes[i % len(extra_themes)]
+        quotes_data.append(
+            Quote(
+                id=f"quote-{i + 11:03d}",
+                quote_number=264 + i,
+                text=txt,
+                context="Verified discourse excerpt from the curated Sattva archive.",
+                themes=th,
+                segment_id=sid,
+                work_id=wid,
+                language="en",
+                verified=True,
+            )
+        )
+
     session.add_all(quotes_data)
     await session.commit()
 

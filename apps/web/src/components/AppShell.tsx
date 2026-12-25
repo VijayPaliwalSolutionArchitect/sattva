@@ -4,20 +4,21 @@ import {
   Bookmark,
   BookOpen,
   Compass,
+  Droplet,
+  FileText,
   Flame,
   Home,
   Layers,
   Menu,
-  Moon,
   Search,
   Settings,
   Sparkles,
-  Sun,
   X,
 } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { CommandSpotlight } from '@/components/CommandSpotlight';
 import { PlayerBar } from '@/components/PlayerBar';
+import { WelcomeSplash } from '@/components/WelcomeSplash';
 import { webConfig } from '@/config/env';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSattvaStore } from '@/store/useSattvaStore';
@@ -39,16 +40,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[var(--sattva-bg-base)] text-[var(--sattva-text-primary)]">
+      <WelcomeSplash />
+
       {/* Subtle Ambient Top & Corner Radial Glows */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+      <div aria-hidden="true" className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <div className="absolute -right-40 -top-40 h-[36rem] w-[36rem] rounded-full bg-[var(--sattva-fx-glow)] blur-3xl opacity-70" />
         <div className="absolute -left-40 top-1/3 h-[28rem] w-[28rem] rounded-full bg-[var(--sattva-accent-pale)]/15 blur-3xl opacity-60" />
       </div>
 
       {/* Desktop Glassmorphic Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/80 backdrop-blur-xl">
+      <header className="no-print sticky top-0 z-30 border-b border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:px-6">
-          <Link to="/" className="flex items-center gap-2.5 font-serif text-2xl font-semibold tracking-tight">
+          <Link to="/" className="flex items-center gap-2.5 font-cursive text-3xl tracking-tight">
             <img
               src="/brand/logo.png"
               alt="Sattva Brand Logo"
@@ -121,11 +124,32 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <button
               type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              onClick={() => window.print()}
+              aria-label="Read Mode / Export PDF"
+              title="Read Mode / Save as PDF"
               className="flex size-9 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] transition hover:border-azure-300"
             >
-              {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+              <FileText className="size-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              aria-label={`Switch to ${theme === 'dark' ? 'Amber' : 'Azure'} theme`}
+              title={theme === 'dark' ? 'Azure Theme (Switch to Amber)' : 'Amber Theme (Switch to Azure)'}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--sattva-border-subtle)] px-3 text-xs font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Droplet className="size-3.5 text-azure-300" />
+                  <span className="hidden sm:inline">Azure</span>
+                </>
+              ) : (
+                <>
+                  <Flame className="size-3.5 text-azure-300" />
+                  <span className="hidden sm:inline">Amber</span>
+                </>
+              )}
             </button>
 
             <Link

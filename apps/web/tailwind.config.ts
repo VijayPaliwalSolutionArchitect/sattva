@@ -21,7 +21,9 @@ export default {
         },
       },
       fontFamily: {
-        serif: ['Fraunces', 'Playfair Display', 'Georgia', 'serif'],
+        cursive: ['"Great Vibes"', '"Cormorant Garamond"', 'cursive'],
+        display: ['"Cormorant Garamond"', 'Georgia', 'serif'],
+        serif: ['"Lora"', '"Cormorant Garamond"', 'Georgia', 'serif'],
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
       },
