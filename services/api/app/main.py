@@ -6,8 +6,11 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import SattvaSettings, get_settings
 from app.core.exceptions import register_exception_handlers
@@ -73,6 +76,10 @@ def create_app(settings: SattvaSettings | None = None) -> FastAPI:
     app.include_router(content_router, prefix="/api/v1")
     app.include_router(user_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
+
+    uploads_dir = Path(__file__).resolve().parents[1] / "uploads"
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
     return app
 
 

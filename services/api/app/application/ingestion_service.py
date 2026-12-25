@@ -1,0 +1,604 @@
+"""Universal multi-format content ingestion service for Sattva Core API.
+
+Supports ingesting:
+- Plain text & Markdown (.txt, .md)
+- Structured JSON & JSONL (.json, .jsonl)
+- Tabular CSV & TSV (.csv, .tsv)
+- Subtitles & Timed Transcripts (.srt, .vtt)
+- HTML & Web Articles (.html, .htm)
+- Office & E-book documents (.docx, .epub, .pdf)
+- Audio & Video media files (.mp3, .wav, .m4a, .ogg, .mp4, .webm)
+- Remote URLs, YouTube links, and direct media stream URLs
+"""
+
+from __future__ import annotations
+
+import csv
+import html
+import io
+import json
+import re
+import uuid
+import zipfile
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree as ET
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.infrastructure.db.models import Quote, Segment, Talk, Work
+
+UPLOAD_MEDIA_DIR = Path(__file__).resolve().parents[2] / "uploads" / "media"
+UPLOAD_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+SUPPORTED_FORMATS: list[dict[str, str]] = [
+    {"id": "txt", "label": "Plain Text", "extensions": ".txt", "category": "document"},
+    {"id": "md", "label": "Markdown", "extensions": ".md, .markdown", "category": "document"},
+    {"id": "json", "label": "JSON / JSONL", "extensions": ".json, .jsonl", "category": "structured"},
+    {"id": "csv", "label": "CSV / TSV", "extensions": ".csv, .tsv", "category": "structured"},
+    {"id": "srt", "label": "SRT / WebVTT Subtitles", "extensions": ".srt, .vtt", "category": "transcript"},
+    {"id": "html", "label": "HTML / Web Page", "extensions": ".html, .htm", "category": "document"},
+    {"id": "docx", "label": "Word Document", "extensions": ".docx", "category": "document"},
+    {"id": "epub", "label": "EPUB E-Book", "extensions": ".epub", "category": "document"},
+    {"id": "pdf", "label": "PDF Document", "extensions": ".pdf", "category": "document"},
+    {"id": "audio", "label": "Audio File", "extensions": ".mp3, .wav, .m4a, .ogg, .aac, .flac", "category": "media"},
+    {"id": "video", "label": "Video File", "extensions": ".mp4, .webm, .mov", "category": "media"},
+    {"id": "url", "label": "URL / YouTube / Stream", "extensions": "https://...", "category": "remote"},
+]
+
+AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".aac", ".flac"}
+VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov"}
+
+_INGESTION_JOBS: list[dict[str, Any]] = []
+
+
+@dataclass
+class IngestOptions:
+    work_title: str = "Sattva Ingested Collection"
+    work_slug: str = ""
+    talk_title: str = ""
+    language: str = "en"
+    kind: str = "series"
+    themes: list[str] = field(default_factory=list)
+    extract_quotes: bool = True
+    audio_url: str | None = None
+    video_url: str | None = None
+    summary: str | None = None
+
+
+def _slugify(value: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9]+", "-", value.strip().lower()).strip("-")
+    return cleaned[:140] or f"item-{uuid.uuid4().hex[:8]}"
+
+
+def _parse_timestamp_ms(raw: str) -> int:
+    """Parse HH:MM:SS,mmm or MM:SS.mmm into milliseconds."""
+    norm = raw.strip().replace(",", ".")
+    parts = norm.split(":")
+    try:
+        if len(parts) == 3:
+            h, m, s = float(parts[0]), float(parts[1]), float(parts[2])
+            return int((h * 3600 + m * 60 + s) * 1000)
+        if len(parts) == 2:
+            m, s = float(parts[0]), float(parts[1])
+            return int((m * 60 + s) * 1000)
+        return int(float(norm) * 1000)
+    except ValueError:
+        return 0
+
+
+def _parse_srt_or_vtt(text: str) -> list[dict[str, Any]]:
+    """Parse SRT or WebVTT subtitles into timed segments."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    segments: list[dict[str, Any]] = []
+    time_re = re.compile(
+        r"(\d{1,2}:?\d{2}:\d{2}[,.]\d{3}|\d{1,2}:\d{2}[,.]\d{3})\s*-->\s*(\d{1,2}:?\d{2}:\d{2}[,.]\d{3}|\d{1,2}:\d{2}[,.]\d{3})"
+    )
+    i = 0
+    while i < len(lines):
+        match = time_re.search(lines[i])
+        if match:
+            start_ms = _parse_timestamp_ms(match.group(1))
+            end_ms = _parse_timestamp_ms(match.group(2))
+            i += 1
+            cue_lines: list[str] = []
+            while i < len(lines) and lines[i].strip():
+                cue_lines.append(re.sub(r"<[^>]+>", "", lines[i].strip()))
+                i += 1
+            cue_text = " ".join(cue_lines).strip()
+            if cue_text:
+                segments.append({"start_ms": start_ms, "end_ms": end_ms, "text": cue_text})
+        else:
+            i += 1
+    return segments
+
+
+def _strip_html(raw_html: str) -> str:
+    cleaned = re.sub(r"(?is)<(script|style|noscript).*?>.*?</\1>", " ", raw_html)
+    cleaned = re.sub(r"(?i)</(p|div|h1|h2|h3|h4|li|br|section|article)>", "\n\n", cleaned)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = html.unescape(cleaned)
+    cleaned = re.sub(r"[ \t]+", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def _extract_docx_text(raw_bytes: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+        if "word/document.xml" not in zf.namelist():
+            return ""
+        xml_bytes = zf.read("word/document.xml")
+    root = ET.fromstring(xml_bytes)
+    paragraphs: list[str] = []
+    for p in root.iter():
+        if p.tag.endswith("}p"):
+            texts = [t.text for t in p.iter() if t.tag.endswith("}t") and t.text]
+            if texts:
+                paragraphs.append("".join(texts))
+    return "\n\n".join(paragraphs)
+
+
+def _extract_epub_text(raw_bytes: bytes) -> str:
+    chunks: list[str] = []
+    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+        html_files = sorted(
+            name for name in zf.namelist() if name.lower().endswith((".xhtml", ".html", ".htm"))
+        )
+        for name in html_files:
+            raw = zf.read(name).decode("utf-8", errors="ignore")
+            stripped = _strip_html(raw)
+            if stripped:
+                chunks.append(stripped)
+    return "\n\n".join(chunks)
+
+
+def _extract_pdf_text(raw_bytes: bytes) -> str:
+    try:
+        import pypdf  # type: ignore[import-not-found]
+
+        reader = pypdf.PdfReader(io.BytesIO(raw_bytes))
+        pages = [page.extract_text() or "" for page in reader.pages]
+        return "\n\n".join(p.strip() for p in pages if p.strip())
+    except Exception:
+        # Lightweight fallback for uncompressed PDF text operators
+        decoded = raw_bytes.decode("latin-1", errors="ignore")
+        matches = re.findall(r"\(([^()]{4,240})\)\s*Tj", decoded)
+        if matches:
+            return " ".join(matches)
+        return ""
+
+
+def _chunk_text_to_segments(text: str, words_per_chunk: int = 320) -> list[dict[str, Any]]:
+    """Split prose into ~320-word segments with estimated playback timestamps."""
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
+    if not paragraphs:
+        return []
+
+    segments: list[dict[str, Any]] = []
+    current_words: list[str] = []
+    current_ms = 0
+
+    for para in paragraphs:
+        words = para.split()
+        if current_words and len(current_words) + len(words) > words_per_chunk:
+            chunk_text = " ".join(current_words)
+            duration_ms = max(15_000, int(len(current_words) * 420))
+            segments.append(
+                {
+                    "start_ms": current_ms,
+                    "end_ms": current_ms + duration_ms,
+                    "text": chunk_text,
+                }
+            )
+            current_ms += duration_ms
+            current_words = []
+        current_words.extend(words)
+
+    if current_words:
+        chunk_text = " ".join(current_words)
+        duration_ms = max(15_000, int(len(current_words) * 420))
+        segments.append(
+            {
+                "start_ms": current_ms,
+                "end_ms": current_ms + duration_ms,
+                "text": chunk_text,
+            }
+        )
+    return segments
+
+
+def _extract_candidate_quotes(segments: list[dict[str, Any]], max_quotes: int = 6) -> list[str]:
+    """Extract crisp, memorable sentences from segments as Quote candidates."""
+    quotes: list[str] = []
+    seen: set[str] = set()
+    for seg in segments:
+        sentences = re.split(r"(?<=[.!?])\s+", seg["text"])
+        for sentence in sentences:
+            s = sentence.strip()
+            if 45 <= len(s) <= 260 and s not in seen:
+                seen.add(s)
+                quotes.append(s)
+                if len(quotes) >= max_quotes:
+                    return quotes
+    return quotes
+
+
+async def _get_or_create_work(db: AsyncSession, opts: IngestOptions) -> Work:
+    slug = _slugify(opts.work_slug or opts.work_title or "sattva-ingested")
+    existing = await db.scalar(select(Work).where(Work.slug == slug))
+    if existing:
+        return existing
+
+    kind = opts.kind if opts.kind in {"series", "book", "qa_book"} else "series"
+    work = Work(
+        slug=slug,
+        title=opts.work_title.strip() or "Sattva Ingested Collection",
+        subtitle="Ingested via Sattva Content Studio",
+        kind=kind,
+        language=opts.language or "en",
+        year=datetime.now(UTC).year,
+        description=opts.summary or "Ingested into the Sattva wisdom archive.",
+        license_note="Curated for free study & reflection",
+    )
+    db.add(work)
+    await db.flush()
+    return work
+
+
+async def _persist_structured_json(
+    db: AsyncSession,
+    payload: Any,
+    opts: IngestOptions,
+    source_label: str,
+) -> dict[str, Any]:
+    work = await _get_or_create_work(db, opts)
+    items = payload if isinstance(payload, list) else [payload]
+    talks_created = 0
+    segments_created = 0
+    quotes_created = 0
+    last_talk_id: str | None = None
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if "quote" in item or ("text" in item and "segments" not in item and "title" not in item):
+            q_text = str(item.get("quote") or item.get("text") or "").strip()
+            if q_text:
+                q = Quote(
+                    text=q_text,
+                    lang=str(item.get("lang") or opts.language or "en"),
+                    work_id=work.id,
+                    themes=item.get("themes") or opts.themes or ["awareness"],
+                    featured=bool(item.get("featured", False)),
+                )
+                db.add(q)
+                quotes_created += 1
+            continue
+
+        t_title = str(item.get("title") or opts.talk_title or f"Ingested Discourse ({source_label})").strip()
+        raw_segs = item.get("segments")
+        if isinstance(raw_segs, list) and raw_segs:
+            segs = [
+                {
+                    "start_ms": int(s.get("start_ms", idx * 30_000)),
+                    "end_ms": s.get("end_ms"),
+                    "text": str(s.get("text", "")).strip(),
+                }
+                for idx, s in enumerate(raw_segs)
+                if isinstance(s, dict) and str(s.get("text", "")).strip()
+            ]
+        else:
+            body = str(item.get("transcript") or item.get("body") or item.get("text") or "").strip()
+            segs = _chunk_text_to_segments(body)
+
+        talk_slug = _slugify(f"{work.slug}-{t_title}-{uuid.uuid4().hex[:6]}")
+        duration_sec = max(60, int((segs[-1]["end_ms"] or 180_000) / 1000)) if segs else 1200
+        talk = Talk(
+            work_id=work.id,
+            slug=talk_slug,
+            title=t_title,
+            language=str(item.get("language") or opts.language or "en"),
+            duration_sec=duration_sec,
+            summary=str(item.get("summary") or opts.summary or f"Ingested from {source_label}."),
+            audio_url=item.get("audio_url") or opts.audio_url,
+            video_url=item.get("video_url") or opts.video_url,
+            transcript_status="verified" if segs else "pending",
+            themes=item.get("themes") or opts.themes or ["meditation", "awareness"],
+        )
+        db.add(talk)
+        await db.flush()
+        talks_created += 1
+        last_talk_id = talk.id
+
+        for idx, s in enumerate(segs):
+            db.add(
+                Segment(
+                    talk_id=talk.id,
+                    idx=idx,
+                    start_ms=int(s.get("start_ms", 0)),
+                    end_ms=s.get("end_ms"),
+                    text=s["text"],
+                    lang=talk.language,
+                )
+            )
+            segments_created += 1
+
+        if opts.extract_quotes and segs:
+            for q_text in _extract_candidate_quotes(segs):
+                db.add(
+                    Quote(
+                        text=q_text,
+                        lang=talk.language,
+                        work_id=work.id,
+                        themes=talk.themes,
+                    )
+                )
+                quotes_created += 1
+
+    await db.commit()
+    return {
+        "work_id": work.id,
+        "work_slug": work.slug,
+        "talk_id": last_talk_id,
+        "talks_created": talks_created,
+        "segments_created": segments_created,
+        "quotes_created": quotes_created,
+    }
+
+
+async def _persist_prose_or_segments(
+    db: AsyncSession,
+    segs: list[dict[str, Any]],
+    opts: IngestOptions,
+    source_label: str,
+) -> dict[str, Any]:
+    work = await _get_or_create_work(db, opts)
+    t_title = opts.talk_title.strip() or f"Ingested Talk ({source_label})"
+    talk_slug = _slugify(f"{work.slug}-{t_title}-{uuid.uuid4().hex[:6]}")
+    duration_sec = max(60, int((segs[-1]["end_ms"] or 180_000) / 1000)) if segs else 1200
+
+    talk = Talk(
+        work_id=work.id,
+        slug=talk_slug,
+        title=t_title,
+        language=opts.language or "en",
+        duration_sec=duration_sec,
+        summary=opts.summary or f"Ingested from {source_label}.",
+        audio_url=opts.audio_url,
+        video_url=opts.video_url,
+        transcript_status="verified" if segs else "pending",
+        themes=opts.themes or ["meditation", "awareness"],
+    )
+    db.add(talk)
+    await db.flush()
+
+    for idx, s in enumerate(segs):
+        db.add(
+            Segment(
+                talk_id=talk.id,
+                idx=idx,
+                start_ms=int(s.get("start_ms", 0)),
+                end_ms=s.get("end_ms"),
+                text=s["text"],
+                lang=talk.language,
+            )
+        )
+
+    quotes_created = 0
+    if opts.extract_quotes and segs:
+        for q_text in _extract_candidate_quotes(segs):
+            db.add(
+                Quote(
+                    text=q_text,
+                    lang=talk.language,
+                    work_id=work.id,
+                    themes=talk.themes,
+                )
+            )
+            quotes_created += 1
+
+    await db.commit()
+    return {
+        "work_id": work.id,
+        "work_slug": work.slug,
+        "talk_id": talk.id,
+        "talks_created": 1,
+        "segments_created": len(segs),
+        "quotes_created": quotes_created,
+    }
+
+
+def _record_job(
+    source_type: str,
+    format_id: str,
+    label: str,
+    result: dict[str, Any],
+    status: str = "completed",
+    note: str = "",
+) -> dict[str, Any]:
+    job = {
+        "id": f"ing_{uuid.uuid4().hex[:10]}",
+        "source_type": source_type,
+        "format": format_id,
+        "label": label,
+        "status": status,
+        "note": note,
+        "created_at": datetime.now(UTC).isoformat(),
+        **result,
+    }
+    _INGESTION_JOBS.insert(0, job)
+    del _INGESTION_JOBS[50:]
+    return job
+
+
+def list_ingestion_jobs() -> list[dict[str, Any]]:
+    return list(_INGESTION_JOBS)
+
+
+async def ingest_text_content(
+    db: AsyncSession,
+    content: str,
+    fmt: str,
+    opts: IngestOptions,
+    source_label: str = "Direct Input",
+) -> dict[str, Any]:
+    fmt_norm = fmt.strip().lower()
+    if fmt_norm in {"json", "jsonl"}:
+        if fmt_norm == "jsonl":
+            parsed = [json.loads(line) for line in content.splitlines() if line.strip()]
+        else:
+            parsed = json.loads(content)
+        result = await _persist_structured_json(db, parsed, opts, source_label)
+        return _record_job("text", fmt_norm, opts.talk_title or source_label, result)
+
+    if fmt_norm in {"csv", "tsv"}:
+        delimiter = "\t" if fmt_norm == "tsv" else ","
+        reader = csv.DictReader(io.StringIO(content), delimiter=delimiter)
+        rows = [dict(row) for row in reader]
+        result = await _persist_structured_json(db, rows, opts, source_label)
+        return _record_job("text", fmt_norm, opts.talk_title or source_label, result)
+
+    if fmt_norm in {"srt", "vtt"}:
+        segs = _parse_srt_or_vtt(content)
+        result = await _persist_prose_or_segments(db, segs, opts, source_label)
+        return _record_job("text", fmt_norm, opts.talk_title or source_label, result)
+
+    if fmt_norm in {"html", "htm"}:
+        plain = _strip_html(content)
+        segs = _chunk_text_to_segments(plain)
+        result = await _persist_prose_or_segments(db, segs, opts, source_label)
+        return _record_job("text", fmt_norm, opts.talk_title or source_label, result)
+
+    # Default: txt / md
+    segs = _chunk_text_to_segments(content)
+    result = await _persist_prose_or_segments(db, segs, opts, source_label)
+    return _record_job("text", fmt_norm or "txt", opts.talk_title or source_label, result)
+
+
+async def ingest_uploaded_file(
+    db: AsyncSession,
+    filename: str,
+    raw_bytes: bytes,
+    opts: IngestOptions,
+) -> dict[str, Any]:
+    ext = Path(filename).suffix.lower()
+    stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip()
+    if not opts.talk_title:
+        opts.talk_title = stem or "Uploaded Discourse"
+
+    if ext in AUDIO_EXTENSIONS or ext in VIDEO_EXTENSIONS:
+        safe_name = f"{uuid.uuid4().hex[:8]}_{Path(filename).name}"
+        dest = UPLOAD_MEDIA_DIR / safe_name
+        dest.write_bytes(raw_bytes)
+        media_url = f"/uploads/media/{safe_name}"
+        if ext in AUDIO_EXTENSIONS:
+            opts.audio_url = media_url
+            fmt_id = "audio"
+        else:
+            opts.video_url = media_url
+            fmt_id = "video"
+        placeholder_seg = [
+            {
+                "start_ms": 0,
+                "end_ms": 60_000,
+                "text": opts.summary
+                or f"Media file '{filename}' uploaded ({len(raw_bytes) // 1024} KB). Ready for playback and transcript attachment.",
+            }
+        ]
+        result = await _persist_prose_or_segments(db, placeholder_seg, opts, filename)
+        return _record_job("file", fmt_id, filename, result, note=f"Saved media to {media_url}")
+
+    if ext == ".docx":
+        text = _extract_docx_text(raw_bytes)
+        return await ingest_text_content(db, text, "txt", opts, source_label=filename)
+
+    if ext == ".epub":
+        text = _extract_epub_text(raw_bytes)
+        return await ingest_text_content(db, text, "txt", opts, source_label=filename)
+
+    if ext == ".pdf":
+        text = _extract_pdf_text(raw_bytes)
+        if not text:
+            text = (
+                f"PDF document '{filename}' ({len(raw_bytes) // 1024} KB) registered in archive. "
+                "Install pypdf on the API host for full automatic page text extraction."
+            )
+        return await ingest_text_content(db, text, "txt", opts, source_label=filename)
+
+    decoded = raw_bytes.decode("utf-8", errors="replace")
+    fmt_map = {
+        ".json": "json",
+        ".jsonl": "jsonl",
+        ".csv": "csv",
+        ".tsv": "tsv",
+        ".srt": "srt",
+        ".vtt": "vtt",
+        ".html": "html",
+        ".htm": "html",
+        ".md": "md",
+        ".markdown": "md",
+    }
+    fmt_id = fmt_map.get(ext, "txt")
+    return await ingest_text_content(db, decoded, fmt_id, opts, source_label=filename)
+
+
+async def ingest_remote_url(
+    db: AsyncSession,
+    url: str,
+    media_type: str,
+    opts: IngestOptions,
+    transcript_override: str = "",
+) -> dict[str, Any]:
+    clean_url = url.strip()
+    mtype = media_type.strip().lower()
+
+    if mtype in {"youtube", "video"} or "youtube.com" in clean_url or "youtu.be" in clean_url:
+        opts.video_url = clean_url
+        if transcript_override.strip():
+            segs = _chunk_text_to_segments(transcript_override)
+        else:
+            segs = [
+                {
+                    "start_ms": 0,
+                    "end_ms": 120_000,
+                    "text": opts.summary
+                    or f"Linked video discourse from {clean_url}. Attach or paste transcript anytime.",
+                }
+            ]
+        result = await _persist_prose_or_segments(db, segs, opts, clean_url)
+        return _record_job("url", "youtube" if "youtu" in clean_url else "video", opts.talk_title or clean_url, result)
+
+    if mtype == "audio" or clean_url.lower().endswith(tuple(AUDIO_EXTENSIONS)):
+        opts.audio_url = clean_url
+        segs = (
+            _chunk_text_to_segments(transcript_override)
+            if transcript_override.strip()
+            else [
+                {
+                    "start_ms": 0,
+                    "end_ms": 120_000,
+                    "text": opts.summary or f"Audio stream linked from {clean_url}.",
+                }
+            ]
+        )
+        result = await _persist_prose_or_segments(db, segs, opts, clean_url)
+        return _record_job("url", "audio", opts.talk_title or clean_url, result)
+
+    # Fetch remote text/HTML/JSON/SRT
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        resp = await client.get(clean_url)
+        resp.raise_for_status()
+        content_type = resp.headers.get("content-type", "").lower()
+        body = resp.text
+
+    if "json" in content_type or clean_url.lower().endswith(".json"):
+        return await ingest_text_content(db, body, "json", opts, source_label=clean_url)
+    if clean_url.lower().endswith((".srt", ".vtt")):
+        return await ingest_text_content(db, body, "srt", opts, source_label=clean_url)
+    if "html" in content_type or "<html" in body[:500].lower():
+        return await ingest_text_content(db, body, "html", opts, source_label=clean_url)
+    return await ingest_text_content(db, body, "txt", opts, source_label=clean_url)

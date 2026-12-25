@@ -10,9 +10,15 @@ import {
   Home,
   Layers,
   Menu,
+  NotebookPen,
+  Radio,
   Search,
   Settings,
+  Share2,
+  ShieldCheck,
+  Sliders,
   Sparkles,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -24,94 +30,144 @@ import { webConfig } from '@/config/env';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
+const DRAWER_PREF_KEY = 'sattva_drawer_expanded';
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme, setTheme } = useSattvaStore();
   const { t } = useTranslation();
   const location = useLocation();
   const [spotlightOpen, setSpotlightOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [readModeOpen, setReadModeOpen] = useState(false);
+  const [drawerExpanded, setDrawerExpanded] = useState<boolean>(() => {
+    const saved = localStorage.getItem(DRAWER_PREF_KEY);
+    return saved === null ? true : saved === 'true';
+  });
 
-  const navItems = [
-    { to: '/', label: t.nav.home, icon: Home },
-    { to: '/archive', label: t.nav.archive, icon: Layers },
-    { to: '/meditations', label: t.nav.meditate, icon: Compass },
-    { to: '/paths', label: 'Paths', icon: Flame },
-    { to: '/saved', label: t.nav.saved, icon: Bookmark },
+  const toggleDesktopDrawer = () => {
+    setDrawerExpanded((prev) => {
+      const next = !prev;
+      localStorage.setItem(DRAWER_PREF_KEY, String(next));
+      return next;
+    });
+  };
+
+  const drawerSections = [
+    {
+      title: 'Explore',
+      items: [
+        { to: '/', label: t.nav.home, icon: Home, exact: true },
+        { to: '/archive', label: t.nav.archive, icon: Layers, exact: false },
+        { to: '/corpus', label: t.nav.corpus, icon: BookOpen, exact: false },
+        { to: '/radio', label: 'Sattva Radio', icon: Radio, exact: false },
+        { to: '/wisdom-graph', label: 'Wisdom Graph', icon: Share2, exact: false },
+      ],
+    },
+    {
+      title: 'Practice',
+      items: [
+        { to: '/meditations', label: t.nav.meditate, icon: Compass, exact: false },
+        { to: '/paths', label: 'Paths', icon: Flame, exact: false },
+        { to: '/journal', label: 'Journal', icon: NotebookPen, exact: false },
+        { to: '/saved', label: t.nav.saved, icon: Bookmark, exact: false },
+      ],
+    },
+    {
+      title: 'Studio & Operations',
+      items: [
+        { to: '/admin', label: 'Admin Console', icon: ShieldCheck, exact: true },
+        { to: '/admin/ingest', label: 'Input & Ingestion', icon: UploadCloud, exact: false },
+        { to: '/admin/settings', label: 'Admin Settings', icon: Sliders, exact: false },
+        { to: '/settings', label: 'App Settings', icon: Settings, exact: false },
+      ],
+    },
   ];
+
+  const miniRailItems = [
+    { to: '/', label: t.nav.home, icon: Home, exact: true },
+    { to: '/archive', label: t.nav.archive, icon: Layers, exact: false },
+    { to: '/corpus', label: t.nav.corpus, icon: BookOpen, exact: false },
+    { to: '/meditations', label: t.nav.meditate, icon: Compass, exact: false },
+    { to: '/saved', label: t.nav.saved, icon: Bookmark, exact: false },
+    { to: '/admin/ingest', label: 'Ingest', icon: UploadCloud, exact: false },
+    { to: '/admin/settings', label: 'Admin', icon: Sliders, exact: false },
+  ];
+
+  const isRouteActive = (to: string, exact: boolean) =>
+    exact ? location.pathname === to : location.pathname.startsWith(to);
 
   return (
     <div className="min-h-screen bg-[var(--sattva-bg-base)] text-[var(--sattva-text-primary)]">
       <WelcomeSplash />
 
       {/* Subtle Ambient Top & Corner Radial Glows */}
-      <div aria-hidden="true" className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      >
         <div className="absolute -right-40 -top-40 h-[36rem] w-[36rem] rounded-full bg-[var(--sattva-fx-glow)] blur-3xl opacity-70" />
         <div className="absolute -left-40 top-1/3 h-[28rem] w-[28rem] rounded-full bg-[var(--sattva-accent-pale)]/15 blur-3xl opacity-60" />
       </div>
 
-      {/* Desktop Glassmorphic Top Bar */}
-      <header className="no-print sticky top-0 z-30 border-b border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:px-6">
-          <Link to="/" className="flex items-center gap-2.5 font-cursive text-3xl tracking-tight">
-            <img
-              src="/brand/logo.png"
-              alt="Sattva Brand Logo"
-              className="size-8 rounded-lg bg-white/95 object-contain p-0.5 shadow-xs"
-            />
-            <span>
-              Sattva<span className="text-azure-500">.</span>
+      {/* YouTube-Style Top Bar */}
+      <header className="no-print sticky top-0 z-30 border-b border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/85 backdrop-blur-xl">
+        <div className="flex items-center justify-between gap-3 px-3 py-2.5 md:px-5">
+          {/* Left: Hamburger + Brand */}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleDesktopDrawer}
+              aria-label={drawerExpanded ? 'Collapse navigation drawer' : 'Expand navigation drawer'}
+              className="hidden size-9 items-center justify-center rounded-full text-[var(--sattva-text-secondary)] transition hover:bg-azure-500/15 hover:text-azure-200 lg:flex"
+            >
+              <Menu className="size-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              aria-label="Open navigation drawer"
+              className="flex size-9 items-center justify-center rounded-full text-[var(--sattva-text-secondary)] transition hover:bg-azure-500/15 hover:text-azure-200 lg:hidden"
+            >
+              <Menu className="size-5" />
+            </button>
+
+            <Link to="/" className="flex items-center gap-2.5 font-cursive text-3xl tracking-tight">
+              <img
+                src="/brand/logo.png"
+                alt="Sattva Brand Logo"
+                className="size-8 rounded-lg bg-white/95 object-contain p-0.5 shadow-xs"
+              />
+              <span>
+                Sattva<span className="text-azure-500">.</span>
+              </span>
+            </Link>
+          </div>
+
+          {/* Center: YouTube-Style Search Trigger */}
+          <button
+            type="button"
+            onClick={() => setSpotlightOpen(true)}
+            aria-label="Open Command Spotlight"
+            className="hidden max-w-md flex-1 items-center justify-between gap-3 rounded-full border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] px-4 py-2 text-xs text-[var(--sattva-text-muted)] transition hover:border-azure-300 sm:flex"
+          >
+            <span className="flex items-center gap-2">
+              <Search className="size-3.5 text-azure-300" />
+              <span>Search talks, quotes, works, or commands...</span>
             </span>
-          </Link>
+            <kbd className="rounded bg-azure-500/15 px-1.5 py-0.5 font-mono text-[10px] text-azure-300">
+              ⌘K
+            </kbd>
+          </button>
 
-          <nav aria-label="Main navigation" className="hidden items-center gap-0.5 lg:flex">
-            {navItems.map(({ to, label, icon: Icon }) => {
-              const active =
-                to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
-              return (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={to === '/'}
-                  className="relative inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium transition-colors"
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="desktop-nav-pill"
-                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-azure-500/15 ring-1 ring-azure-300/30"
-                    />
-                  )}
-                  <Icon
-                    className={`relative z-10 size-3.5 ${
-                      active ? 'text-azure-300' : 'text-[var(--sattva-text-muted)]'
-                    }`}
-                  />
-                  <span
-                    className={`relative z-10 ${
-                      active ? 'text-azure-200' : 'text-[var(--sattva-text-secondary)]'
-                    }`}
-                  >
-                    {label}
-                  </span>
-                </NavLink>
-              );
-            })}
-          </nav>
-
+          {/* Right: Actions */}
           <div className="flex items-center gap-2">
-            {/* Global Command Spotlight Trigger */}
             <button
               type="button"
               onClick={() => setSpotlightOpen(true)}
-              aria-label="Open Command Spotlight"
-              className="hidden items-center gap-2 rounded-full border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] px-3 py-1.5 text-xs text-[var(--sattva-text-muted)] transition hover:border-azure-300 sm:inline-flex"
+              aria-label="Search"
+              className="flex size-9 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] transition hover:border-azure-300 sm:hidden"
             >
-              <Search className="size-3.5 text-azure-300" />
-              <span>Search</span>
-              <kbd className="rounded bg-azure-500/15 px-1.5 py-0.5 font-mono text-[10px] text-azure-300">
-                ⌘K
-              </kbd>
+              <Search className="size-4" />
             </button>
 
             {webConfig.enableAiCompanion && (
@@ -138,7 +194,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
               aria-label={`Switch to ${theme === 'dark' ? 'Amber' : 'Azure'} theme`}
-              title={theme === 'dark' ? 'Azure Theme (Switch to Amber)' : 'Amber Theme (Switch to Azure)'}
+              title={
+                theme === 'dark' ? 'Azure Theme (Switch to Amber)' : 'Amber Theme (Switch to Azure)'
+              }
               className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--sattva-border-subtle)] px-3 text-xs font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300"
             >
               {theme === 'dark' ? (
@@ -161,80 +219,176 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Settings className="size-4" />
             </Link>
-
-            {/* Mobile Main Menu Toggle */}
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label={mobileMenuOpen ? 'Close main menu' : 'Open main menu'}
-              aria-expanded={mobileMenuOpen}
-              className="flex size-9 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] text-[var(--sattva-text-primary)] transition hover:border-azure-300 lg:hidden"
-            >
-              {mobileMenuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
-            </button>
           </div>
         </div>
-
-        {/* Mobile Slide-Down Main Menu */}
-        <AnimatePresence>
-          {mobileMenuOpen && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden border-t border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/95 backdrop-blur-xl lg:hidden"
-            >
-              <nav aria-label="Mobile main menu" className="mx-auto grid max-w-6xl grid-cols-2 gap-2 px-4 py-4">
-                {navItems.map(({ to, label, icon: Icon }) => {
-                  const active =
-                    to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
-                  return (
-                    <NavLink
-                      key={to}
-                      to={to}
-                      end={to === '/'}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition ${
-                        active
-                          ? 'border-azure-400/50 bg-azure-500/15 text-azure-200'
-                          : 'border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] text-[var(--sattva-text-secondary)] hover:border-azure-300/40'
-                      }`}
-                    >
-                      <Icon className={`size-4 ${active ? 'text-azure-300' : 'text-[var(--sattva-text-muted)]'}`} />
-                      <span>{label}</span>
-                    </NavLink>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setSpotlightOpen(true);
-                  }}
-                  className="flex items-center gap-2.5 rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] px-3.5 py-2.5 text-sm font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300/40"
-                >
-                  <Search className="size-4 text-azure-300" />
-                  <span>Search</span>
-                </button>
-                <Link
-                  to="/settings"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] px-3.5 py-2.5 text-sm font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300/40"
-                >
-                  <Settings className="size-4 text-[var(--sattva-text-muted)]" />
-                  <span>Settings</span>
-                </Link>
-              </nav>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </header>
 
-      {/* Main Content */}
-      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-32 pt-6 md:px-6 md:pb-20">
-        {children}
-      </main>
+      {/* Body Layout: YouTube-Style Left Main Drawer + Main Content */}
+      <div className="relative z-10 flex min-h-[calc(100vh-57px)]">
+        {/* Desktop Persistent Left Drawer (Expanded or Mini-Rail) */}
+        <aside
+          aria-label="Main navigation drawer"
+          className={`no-print sticky top-[57px] hidden h-[calc(100vh-57px)] shrink-0 flex-col overflow-y-auto border-r border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/70 backdrop-blur-xl transition-all duration-200 lg:flex ${
+            drawerExpanded ? 'w-60 px-3 py-4' : 'w-[72px] px-1.5 py-3'
+          }`}
+        >
+          {drawerExpanded ? (
+            <div className="space-y-5">
+              {drawerSections.map((section, idx) => (
+                <div
+                  key={section.title}
+                  className={
+                    idx > 0 ? 'border-t border-[var(--sattva-border-subtle)] pt-4' : undefined
+                  }
+                >
+                  <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--sattva-text-muted)]">
+                    {section.title}
+                  </p>
+                  <div className="space-y-0.5">
+                    {section.items.map(({ to, label, icon: Icon, exact }) => {
+                      const active = isRouteActive(to, exact);
+                      return (
+                        <NavLink
+                          key={to}
+                          to={to}
+                          end={exact}
+                          className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
+                            active
+                              ? 'bg-azure-500/15 text-azure-200 ring-1 ring-azure-300/25'
+                              : 'text-[var(--sattva-text-secondary)] hover:bg-[var(--sattva-bg-surface)] hover:text-[var(--sattva-text-primary)]'
+                          }`}
+                        >
+                          <Icon
+                            className={`size-4 shrink-0 ${
+                              active ? 'text-azure-300' : 'text-[var(--sattva-text-muted)]'
+                            }`}
+                          />
+                          <span className="truncate">{label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1.5">
+              {miniRailItems.map(({ to, label, icon: Icon, exact }) => {
+                const active = isRouteActive(to, exact);
+                return (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={exact}
+                    title={label}
+                    className={`flex w-full flex-col items-center justify-center rounded-xl py-2.5 text-[10px] font-medium transition ${
+                      active
+                        ? 'bg-azure-500/15 text-azure-200'
+                        : 'text-[var(--sattva-text-muted)] hover:bg-[var(--sattva-bg-surface)] hover:text-[var(--sattva-text-primary)]'
+                    }`}
+                  >
+                    <Icon className={`size-5 ${active ? 'text-azure-300' : ''}`} />
+                    <span className="mt-1 truncate max-w-[62px]">{label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+
+        {/* Mobile Slide-Over Left Drawer */}
+        <AnimatePresence>
+          {mobileDrawerOpen && (
+            <>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setMobileDrawerOpen(false)}
+                className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+              />
+              <motion.aside
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+                aria-label="Mobile navigation drawer"
+                className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-y-auto border-r border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] p-4 shadow-2xl lg:hidden"
+              >
+                <div className="mb-4 flex items-center justify-between border-b border-[var(--sattva-border-subtle)] pb-3">
+                  <Link
+                    to="/"
+                    onClick={() => setMobileDrawerOpen(false)}
+                    className="flex items-center gap-2 font-cursive text-2xl"
+                  >
+                    <img
+                      src="/brand/logo.png"
+                      alt="Sattva"
+                      className="size-7 rounded-lg bg-white/95 object-contain p-0.5"
+                    />
+                    <span>
+                      Sattva<span className="text-azure-500">.</span>
+                    </span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setMobileDrawerOpen(false)}
+                    aria-label="Close navigation drawer"
+                    className="flex size-8 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)]"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-5">
+                  {drawerSections.map((section, idx) => (
+                    <div
+                      key={section.title}
+                      className={
+                        idx > 0 ? 'border-t border-[var(--sattva-border-subtle)] pt-4' : undefined
+                      }
+                    >
+                      <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--sattva-text-muted)]">
+                        {section.title}
+                      </p>
+                      <div className="space-y-1">
+                        {section.items.map(({ to, label, icon: Icon, exact }) => {
+                          const active = isRouteActive(to, exact);
+                          return (
+                            <NavLink
+                              key={to}
+                              to={to}
+                              end={exact}
+                              onClick={() => setMobileDrawerOpen(false)}
+                              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                                active
+                                  ? 'bg-azure-500/15 text-azure-200 ring-1 ring-azure-300/25'
+                                  : 'text-[var(--sattva-text-secondary)] hover:bg-[var(--sattva-bg-surface)]'
+                              }`}
+                            >
+                              <Icon
+                                className={`size-4 ${
+                                  active ? 'text-azure-300' : 'text-[var(--sattva-text-muted)]'
+                                }`}
+                              />
+                              <span>{label}</span>
+                            </NavLink>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </motion.aside>
+            </>
+          )}
+        </AnimatePresence>
+
+        {/* Main Content */}
+        <main className="min-w-0 flex-1 px-4 pb-32 pt-6 md:px-8 md:pb-24">
+          <div className="mx-auto max-w-6xl">{children}</div>
+        </main>
+      </div>
 
       {/* Persistent Audio Player */}
       <PlayerBar />

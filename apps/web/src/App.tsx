@@ -80,6 +80,7 @@ export function App() {
             <Route path="/ask" element={<AskPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/*" element={<AdminPage />} />
           </Routes>
         </AppShell>
       </BrowserRouter>

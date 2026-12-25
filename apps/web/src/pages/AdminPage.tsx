@@ -1,7 +1,29 @@
-import { useState } from 'react';
-import { CheckCircle2, Database, Lock, Server, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useState, type DragEvent, type FormEvent } from 'react';
+import {
+  CheckCircle2,
+  Database,
+  FileCode2,
+  FileText,
+  FileUp,
+  Film,
+  Globe,
+  Headphones,
+  Layers,
+  Link2,
+  Lock,
+  RefreshCw,
+  Server,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  UploadCloud,
+} from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { SpotlightCard } from '@/components/ui/SpotlightCard';
 import { webConfig } from '@/config/env';
+
+type AdminTab = 'overview' | 'ingest' | 'corpus' | 'reports' | 'settings';
+type IngestMode = 'file' | 'text' | 'url';
 
 interface AdminOverview {
   infrastructure: {
@@ -9,6 +31,11 @@ interface AdminOverview {
     database: string;
     redis: string;
     oauth_enabled: boolean;
+    video_playback_enabled?: boolean;
+    auto_seed_dev_data?: boolean;
+    admin_email?: string;
+    default_page_limit?: number;
+    rate_limit_public_per_min?: number;
   };
   counts: {
     works: number;
@@ -29,23 +56,144 @@ interface AdminOverview {
   }>;
 }
 
+interface SupportedFormat {
+  id: string;
+  label: string;
+  extensions: string;
+  category: string;
+}
+
+interface IngestionJob {
+  id: string;
+  source_type: string;
+  format: string;
+  label: string;
+  status: string;
+  note: string;
+  created_at: string;
+  work_id: string;
+  work_slug: string;
+  talk_id: string | null;
+  talks_created: number;
+  segments_created: number;
+  quotes_created: number;
+}
+
+interface CorpusSnapshot {
+  works: Array<{ id: string; slug: string; title: string; kind: string; language: string }>;
+  talks: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    language: string;
+    audio_url: string | null;
+    video_url: string | null;
+    transcript_status: string;
+  }>;
+  quotes: Array<{ id: string; text: string; lang: string; themes: string[] }>;
+}
+
+const ADMIN_TOKEN_KEY = 'sattva_admin_token';
+
+const ADMIN_TABS: Array<{ id: AdminTab; path: string; label: string; icon: typeof ShieldCheck }> = [
+  { id: 'overview', path: '/admin', label: 'Overview', icon: ShieldCheck },
+  { id: 'ingest', path: '/admin/ingest', label: 'Input & Ingestion', icon: UploadCloud },
+  { id: 'corpus', path: '/admin/corpus', label: 'Corpus & Quotes', icon: Layers },
+  { id: 'reports', path: '/admin/reports', label: 'Reports', icon: FileText },
+  { id: 'settings', path: '/admin/settings', label: 'Admin Settings', icon: Settings },
+];
+
+function resolveTab(pathname: string): AdminTab {
+  if (pathname.startsWith('/admin/ingest')) return 'ingest';
+  if (pathname.startsWith('/admin/corpus')) return 'corpus';
+  if (pathname.startsWith('/admin/reports')) return 'reports';
+  if (pathname.startsWith('/admin/settings')) return 'settings';
+  return 'overview';
+}
+
 export function AdminPage() {
-  const [email, setEmail] = useState('');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeTab = resolveTab(location.pathname);
+
+  const [email, setEmail] = useState('admin@sattva.app');
   const [password, setPassword] = useState('');
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(() =>
+    sessionStorage.getItem(ADMIN_TOKEN_KEY)
+  );
   const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [formats, setFormats] = useState<SupportedFormat[]>([]);
+  const [jobs, setJobs] = useState<IngestionJob[]>([]);
+  const [corpus, setCorpus] = useState<CorpusSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const loadOverview = async (token: string) => {
-    const res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/overview`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) throw new Error('Failed to load admin overview');
-    setOverview((await res.json()) as AdminOverview);
-  };
+  // Ingestion Studio state
+  const [ingestMode, setIngestMode] = useState<IngestMode>('file');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [textContent, setTextContent] = useState('');
+  const [textFormat, setTextFormat] = useState<
+    'txt' | 'md' | 'json' | 'jsonl' | 'csv' | 'tsv' | 'srt' | 'vtt' | 'html'
+  >('txt');
+  const [remoteUrl, setRemoteUrl] = useState('');
+  const [urlMediaType, setUrlMediaType] = useState<
+    'article' | 'youtube' | 'audio' | 'video' | 'json' | 'srt'
+  >('article');
+  const [transcriptOverride, setTranscriptOverride] = useState('');
 
-  const handleLogin = async (e: React.FormEvent) => {
+  // Shared metadata
+  const [workTitle, setWorkTitle] = useState('Sattva Ingested Collection');
+  const [talkTitle, setTalkTitle] = useState('');
+  const [language, setLanguage] = useState('en');
+  const [kind, setKind] = useState<'series' | 'book' | 'qa_book'>('series');
+  const [themesRaw, setThemesRaw] = useState('meditation, awareness, silence');
+  const [summary, setSummary] = useState('');
+  const [extractQuotes, setExtractQuotes] = useState(true);
+  const [ingesting, setIngesting] = useState(false);
+  const [ingestResult, setIngestResult] = useState<IngestionJob | null>(null);
+  const [ingestError, setIngestError] = useState<string | null>(null);
+
+  const loadAdminData = useCallback(async (token: string) => {
+    const headers = { Authorization: `Bearer ${token}` };
+    const [ovRes, jobsRes, corpRes] = await Promise.all([
+      fetch(`${webConfig.apiBaseUrl}/api/v1/admin/overview`, { headers }),
+      fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/jobs`, { headers }),
+      fetch(`${webConfig.apiBaseUrl}/api/v1/admin/corpus`, { headers }),
+    ]);
+
+    if (ovRes.status === 401 || ovRes.status === 403) {
+      sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+      setAdminToken(null);
+      setOverview(null);
+      return;
+    }
+    if (!ovRes.ok) throw new Error('Failed to load admin overview');
+    setOverview((await ovRes.json()) as AdminOverview);
+
+    if (jobsRes.ok) {
+      const data = (await jobsRes.json()) as {
+        supported_formats: SupportedFormat[];
+        jobs: IngestionJob[];
+      };
+      setFormats(data.supported_formats);
+      setJobs(data.jobs);
+    }
+
+    if (corpRes.ok) {
+      setCorpus((await corpRes.json()) as CorpusSnapshot);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (adminToken) {
+      loadAdminData(adminToken).catch(() => {
+        setError('Could not load admin telemetry from Core API.');
+      });
+    }
+  }, [adminToken, loadAdminData]);
+
+  const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
@@ -60,13 +208,20 @@ export function AdminPage() {
         return;
       }
       const data = (await res.json()) as { access_token: string };
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, data.access_token);
       setAdminToken(data.access_token);
-      await loadOverview(data.access_token);
+      await loadAdminData(data.access_token);
     } catch {
       setError('Could not reach Core API on port 8000.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleLock = () => {
+    sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    setAdminToken(null);
+    setOverview(null);
   };
 
   const handleResolveReport = async (reportId: string) => {
@@ -75,7 +230,115 @@ export function AdminPage() {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${adminToken}` },
     });
-    await loadOverview(adminToken);
+    await loadAdminData(adminToken);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) setSelectedFile(file);
+  };
+
+  const handleIngestSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!adminToken) return;
+    setIngesting(true);
+    setIngestError(null);
+    setIngestResult(null);
+
+    const themes = themesRaw
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    try {
+      let res: Response;
+      if (ingestMode === 'file') {
+        if (!selectedFile) {
+          setIngestError('Please choose or drop a file to ingest.');
+          setIngesting(false);
+          return;
+        }
+        const form = new FormData();
+        form.append('file', selectedFile);
+        form.append('work_title', workTitle);
+        form.append('talk_title', talkTitle);
+        form.append('language', language);
+        form.append('kind', kind);
+        form.append('themes', themesRaw);
+        form.append('extract_quotes', String(extractQuotes));
+        form.append('summary', summary);
+
+        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/file`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: form,
+        });
+      } else if (ingestMode === 'text') {
+        if (!textContent.trim()) {
+          setIngestError('Please paste text, JSON, CSV, SRT, or HTML content.');
+          setIngesting(false);
+          return;
+        }
+        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/text`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            content: textContent,
+            format: textFormat,
+            work_title: workTitle,
+            talk_title: talkTitle,
+            language,
+            kind,
+            themes,
+            extract_quotes: extractQuotes,
+            summary: summary || null,
+          }),
+        });
+      } else {
+        if (!remoteUrl.trim()) {
+          setIngestError('Please enter a valid URL, YouTube link, or media stream URL.');
+          setIngesting(false);
+          return;
+        }
+        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/url`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            url: remoteUrl.trim(),
+            media_type: urlMediaType,
+            work_title: workTitle,
+            talk_title: talkTitle,
+            language,
+            kind,
+            themes,
+            extract_quotes: extractQuotes,
+            transcript_override: transcriptOverride,
+            summary: summary || null,
+          }),
+        });
+      }
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || errBody.message || `Ingestion failed (${res.status})`);
+      }
+
+      const job = (await res.json()) as IngestionJob;
+      setIngestResult(job);
+      await loadAdminData(adminToken);
+    } catch (err) {
+      setIngestError(err instanceof Error ? err.message : 'Ingestion failed.');
+    } finally {
+      setIngesting(false);
+    }
   };
 
   if (!adminToken || !overview) {
@@ -91,6 +354,10 @@ export function AdminPage() {
               <h1 className="font-display text-2xl font-semibold italic">Admin Console</h1>
             </div>
           </div>
+
+          <p className="mt-3 text-xs text-[var(--sattva-text-muted)]">
+            Sign in to access System Telemetry, Universal Content Ingestion, and Admin Settings.
+          </p>
 
           {error && (
             <div
@@ -142,100 +409,707 @@ export function AdminPage() {
 
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="sattva-eyebrow text-azure-300">Operations &amp; Telemetry</span>
+          <span className="sattva-eyebrow text-azure-300">Operations · Ingestion · Settings</span>
           <h1 className="mt-1 font-display text-3xl font-semibold italic md:text-4xl">
-            Admin Console
+            Admin Studio
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setAdminToken(null);
-            setOverview(null);
-          }}
-          className="rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-semibold hover:border-azure-300"
-        >
-          Lock Console
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => adminToken && loadAdminData(adminToken)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sattva-border-subtle)] px-3.5 py-2 text-xs font-semibold hover:border-azure-300"
+          >
+            <RefreshCw className="size-3.5 text-azure-300" />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={handleLock}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-semibold hover:border-azure-300"
+          >
+            <Lock className="size-3.5 text-azure-300" />
+            Lock Console
+          </button>
+        </div>
       </div>
 
-      {/* Infrastructure Health */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <SpotlightCard className="p-6">
-          <div className="flex items-center gap-3">
-            <Database className="size-5 text-azure-300" />
-            <h2 className="sattva-eyebrow text-azure-300">Database Engine</h2>
-          </div>
-          <p className="mt-2 font-serif text-xl font-semibold">
-            {overview.infrastructure.database}
-          </p>
-          <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
-            Environment: {overview.infrastructure.environment}
-          </p>
-        </SpotlightCard>
-
-        <SpotlightCard className="p-6">
-          <div className="flex items-center gap-3">
-            <Server className="size-5 text-azure-300" />
-            <h2 className="sattva-eyebrow text-azure-300">Redis &amp; Cache Layer</h2>
-          </div>
-          <p className="mt-2 font-serif text-xl font-semibold">{overview.infrastructure.redis}</p>
-          <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
-            OAuth Enabled: {overview.infrastructure.oauth_enabled ? 'Yes' : 'No'}
-          </p>
-        </SpotlightCard>
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-[var(--sattva-border-subtle)] pb-3">
+        {ADMIN_TABS.map(({ id, path, label, icon: Icon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => navigate(path)}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
+                active
+                  ? 'bg-azure-500 text-white shadow-sm shadow-azure-500/25'
+                  : 'border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] text-[var(--sattva-text-secondary)] hover:border-azure-300'
+              }`}
+            >
+              <Icon className="size-3.5" />
+              {label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Corpus & Usage Counts */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-        {Object.entries(overview.counts).map(([key, value]) => (
-          <SpotlightCard key={key} className="p-4 text-center">
-            <p className="font-mono text-2xl font-bold text-azure-300">{value}</p>
-            <p className="sattva-eyebrow mt-1 text-[10px] text-[var(--sattva-text-muted)]">
-              {key.replaceAll('_', ' ')}
-            </p>
-          </SpotlightCard>
-        ))}
-      </div>
-
-      {/* Attribution Reports Queue */}
-      <SpotlightCard className="p-6">
-        <h2 className="sattva-eyebrow mb-4 text-azure-300">Attribution &amp; Transcript Reports</h2>
-        {overview.reports.length === 0 ? (
-          <p className="text-sm text-[var(--sattva-text-muted)]">No open reports in queue.</p>
-        ) : (
-          <div className="space-y-3">
-            {overview.reports.map((rep) => (
-              <div
-                key={rep.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--sattva-border-subtle)] p-4"
-              >
-                <div>
-                  <span className="sattva-eyebrow text-azure-300">
-                    {rep.item_type} · {rep.status}
-                  </span>
-                  <p className="mt-1 text-sm font-semibold">{rep.reason}</p>
-                  {rep.details && (
-                    <p className="text-xs text-[var(--sattva-text-muted)]">{rep.details}</p>
-                  )}
-                </div>
-                {rep.status !== 'resolved' && (
-                  <button
-                    type="button"
-                    onClick={() => handleResolveReport(rep.id)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-azure-500 px-3.5 py-1.5 text-xs font-semibold text-white"
-                  >
-                    <CheckCircle2 className="size-3.5" />
-                    Resolve
-                  </button>
-                )}
+      {/* TAB 1: OVERVIEW */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid gap-4 md:grid-cols-2">
+            <SpotlightCard className="p-6">
+              <div className="flex items-center gap-3">
+                <Database className="size-5 text-azure-300" />
+                <h2 className="sattva-eyebrow text-azure-300">Database Engine</h2>
               </div>
+              <p className="mt-2 font-serif text-xl font-semibold">
+                {overview.infrastructure.database}
+              </p>
+              <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
+                Environment: {overview.infrastructure.environment}
+              </p>
+            </SpotlightCard>
+
+            <SpotlightCard className="p-6">
+              <div className="flex items-center gap-3">
+                <Server className="size-5 text-azure-300" />
+                <h2 className="sattva-eyebrow text-azure-300">Redis &amp; Cache Layer</h2>
+              </div>
+              <p className="mt-2 font-serif text-xl font-semibold">
+                {overview.infrastructure.redis}
+              </p>
+              <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
+                OAuth Enabled: {overview.infrastructure.oauth_enabled ? 'Yes' : 'No'}
+              </p>
+            </SpotlightCard>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            {Object.entries(overview.counts).map(([key, value]) => (
+              <SpotlightCard key={key} className="p-4 text-center">
+                <p className="font-mono text-2xl font-bold text-azure-300">{value}</p>
+                <p className="sattva-eyebrow mt-1 text-[10px] text-[var(--sattva-text-muted)]">
+                  {key.replaceAll('_', ' ')}
+                </p>
+              </SpotlightCard>
             ))}
           </div>
-        )}
-      </SpotlightCard>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <SpotlightCard className="flex items-center justify-between gap-4 p-6">
+              <div>
+                <span className="sattva-eyebrow text-azure-300">Multi-Format Pipeline</span>
+                <h3 className="mt-1 font-serif text-lg font-semibold">
+                  Universal Content Ingestion
+                </h3>
+                <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
+                  Upload PDF, EPUB, DOCX, TXT, MD, JSON, CSV, SRT, MP3, MP4, or ingest URLs &amp;
+                  YouTube talks.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/ingest')}
+                className="shrink-0 rounded-full bg-azure-500 px-4 py-2 text-xs font-semibold text-white"
+              >
+                Open Studio
+              </button>
+            </SpotlightCard>
+
+            <SpotlightCard className="flex items-center justify-between gap-4 p-6">
+              <div>
+                <span className="sattva-eyebrow text-azure-300">System Configuration</span>
+                <h3 className="mt-1 font-serif text-lg font-semibold">Admin Settings</h3>
+                <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
+                  Inspect runtime flags, DB &amp; Redis engines, rate limits, and admin session.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/settings')}
+                className="shrink-0 rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-semibold hover:border-azure-300"
+              >
+                View Settings
+              </button>
+            </SpotlightCard>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: UNIVERSAL INPUT & INGESTION STUDIO */}
+      {activeTab === 'ingest' && (
+        <div className="space-y-6">
+          {/* Supported Formats Strip */}
+          <SpotlightCard className="p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="sattva-eyebrow text-azure-300">
+                Supported Formats ({formats.length || 12} Pipelines Active)
+              </span>
+              <span className="text-[11px] text-[var(--sattva-text-muted)]">
+                Auto-segments prose into 320-word chunks &amp; extracts quotes
+              </span>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(formats.length > 0
+                ? formats
+                : [
+                    { id: 'txt', label: 'Plain Text', extensions: '.txt', category: 'document' },
+                    { id: 'md', label: 'Markdown', extensions: '.md', category: 'document' },
+                    { id: 'json', label: 'JSON / JSONL', extensions: '.json, .jsonl', category: 'structured' },
+                    { id: 'csv', label: 'CSV / TSV', extensions: '.csv, .tsv', category: 'structured' },
+                    { id: 'srt', label: 'SRT / VTT', extensions: '.srt, .vtt', category: 'transcript' },
+                    { id: 'html', label: 'HTML', extensions: '.html', category: 'document' },
+                    { id: 'docx', label: 'DOCX', extensions: '.docx', category: 'document' },
+                    { id: 'epub', label: 'EPUB', extensions: '.epub', category: 'document' },
+                    { id: 'pdf', label: 'PDF', extensions: '.pdf', category: 'document' },
+                    { id: 'audio', label: 'Audio', extensions: '.mp3, .wav, .m4a', category: 'media' },
+                    { id: 'video', label: 'Video', extensions: '.mp4, .webm', category: 'media' },
+                    { id: 'url', label: 'URL / YouTube', extensions: 'https://', category: 'remote' },
+                  ]
+              ).map((fmt) => (
+                <span
+                  key={fmt.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-1 text-[11px]"
+                >
+                  <span className="font-semibold text-azure-300">{fmt.label}</span>
+                  <span className="font-mono text-[10px] text-[var(--sattva-text-muted)]">
+                    {fmt.extensions}
+                  </span>
+                </span>
+              ))}
+            </div>
+          </SpotlightCard>
+
+          <SpotlightCard className="p-6">
+            {/* Mode Switcher */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setIngestMode('file')}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
+                  ingestMode === 'file'
+                    ? 'bg-azure-500 text-white'
+                    : 'border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] hover:border-azure-300'
+                }`}
+              >
+                <FileUp className="size-3.5" />
+                File Upload (All Formats)
+              </button>
+              <button
+                type="button"
+                onClick={() => setIngestMode('text')}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
+                  ingestMode === 'text'
+                    ? 'bg-azure-500 text-white'
+                    : 'border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] hover:border-azure-300'
+                }`}
+              >
+                <FileCode2 className="size-3.5" />
+                Paste Text / JSON / CSV / SRT
+              </button>
+              <button
+                type="button"
+                onClick={() => setIngestMode('url')}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
+                  ingestMode === 'url'
+                    ? 'bg-azure-500 text-white'
+                    : 'border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] hover:border-azure-300'
+                }`}
+              >
+                <Link2 className="size-3.5" />
+                URL / YouTube / Audio &amp; Video Stream
+              </button>
+            </div>
+
+            <form onSubmit={handleIngestSubmit} className="mt-6 space-y-5">
+              {/* Input Source Area */}
+              {ingestMode === 'file' && (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={handleDrop}
+                  className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition ${
+                    dragActive
+                      ? 'border-azure-400 bg-azure-500/10'
+                      : 'border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/60'
+                  }`}
+                >
+                  <UploadCloud className="size-10 text-azure-300" />
+                  <p className="mt-3 text-sm font-semibold">
+                    {selectedFile
+                      ? `Selected: ${selectedFile.name} (${Math.max(1, Math.round(selectedFile.size / 1024))} KB)`
+                      : 'Drag & drop any file here, or click to browse'}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
+                    .txt, .md, .json, .jsonl, .csv, .tsv, .srt, .vtt, .html, .docx, .epub, .pdf,
+                    .mp3, .wav, .m4a, .mp4, .webm
+                  </p>
+                  <label className="mt-4 cursor-pointer rounded-full border border-azure-400/50 bg-azure-500/15 px-4 py-2 text-xs font-semibold text-azure-200 hover:bg-azure-500/25">
+                    Choose File
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept=".txt,.md,.markdown,.json,.jsonl,.csv,.tsv,.srt,.vtt,.html,.htm,.docx,.epub,.pdf,.mp3,.wav,.m4a,.ogg,.aac,.flac,.mp4,.webm,.mov"
+                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {ingestMode === 'text' && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="text-xs font-medium text-[var(--sattva-text-secondary)]">
+                      Input Format
+                      <select
+                        value={textFormat}
+                        onChange={(e) => setTextFormat(e.target.value as typeof textFormat)}
+                        className="ml-2 rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-2.5 py-1.5 text-xs focus:border-azure-500 focus:outline-none"
+                      >
+                        <option value="txt">Plain Text (.txt)</option>
+                        <option value="md">Markdown (.md)</option>
+                        <option value="json">Structured JSON (.json)</option>
+                        <option value="jsonl">JSON Lines (.jsonl)</option>
+                        <option value="csv">CSV Rows (.csv)</option>
+                        <option value="tsv">TSV Rows (.tsv)</option>
+                        <option value="srt">SRT Subtitles (.srt)</option>
+                        <option value="vtt">WebVTT (.vtt)</option>
+                        <option value="html">HTML Article (.html)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <textarea
+                    rows={8}
+                    value={textContent}
+                    onChange={(e) => setTextContent(e.target.value)}
+                    placeholder="Paste discourse transcript, Markdown chapter, JSON quote array, CSV rows, or SRT subtitles..."
+                    className="w-full rounded-2xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] p-4 font-mono text-xs focus:border-azure-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {ingestMode === 'url' && (
+                <div className="space-y-4">
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <label className="block text-xs font-medium text-[var(--sattva-text-secondary)] md:col-span-2">
+                      Source URL (Web Page, JSON, SRT, YouTube, or MP3/MP4 Stream)
+                      <div className="relative mt-1.5">
+                        <Globe className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-azure-300" />
+                        <input
+                          type="url"
+                          value={remoteUrl}
+                          onChange={(e) => setRemoteUrl(e.target.value)}
+                          placeholder="https://www.youtube.com/watch?v=... or https://example.com/talk.mp3"
+                          className="w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] py-2.5 pl-10 pr-3 text-sm focus:border-azure-500 focus:outline-none"
+                        />
+                      </div>
+                    </label>
+                    <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                      Media / Source Type
+                      <select
+                        value={urlMediaType}
+                        onChange={(e) => setUrlMediaType(e.target.value as typeof urlMediaType)}
+                        className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2.5 text-sm focus:border-azure-500 focus:outline-none"
+                      >
+                        <option value="article">Web Article / HTML / Text</option>
+                        <option value="youtube">YouTube Discourse</option>
+                        <option value="audio">Audio Stream (MP3 / OGG)</option>
+                        <option value="video">Video Stream (MP4 / WebM)</option>
+                        <option value="json">Remote JSON Feed</option>
+                        <option value="srt">Remote SRT / VTT</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {(urlMediaType === 'youtube' ||
+                    urlMediaType === 'audio' ||
+                    urlMediaType === 'video') && (
+                    <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                      Optional Transcript (auto-chunked &amp; indexed with the media link)
+                      <textarea
+                        rows={4}
+                        value={transcriptOverride}
+                        onChange={(e) => setTranscriptOverride(e.target.value)}
+                        placeholder="Paste transcript for this audio/video/YouTube discourse (optional)..."
+                        className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] p-3 text-xs focus:border-azure-500 focus:outline-none"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {/* Target Metadata */}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                  Target Work / Book / Series
+                  <input
+                    type="text"
+                    value={workTitle}
+                    onChange={(e) => setWorkTitle(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                  Talk / Chapter Title
+                  <input
+                    type="text"
+                    value={talkTitle}
+                    onChange={(e) => setTalkTitle(e.target.value)}
+                    placeholder="Auto-derived if blank"
+                    className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                  Language
+                  <select
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                  >
+                    <option value="en">English (en)</option>
+                    <option value="hi">Hindi (hi)</option>
+                    <option value="es">Spanish (es)</option>
+                    <option value="fr">French (fr)</option>
+                    <option value="de">German (de)</option>
+                    <option value="ja">Japanese (ja)</option>
+                    <option value="pt">Portuguese (pt)</option>
+                  </select>
+                </label>
+
+                <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                  Work Kind
+                  <select
+                    value={kind}
+                    onChange={(e) => setKind(e.target.value as typeof kind)}
+                    className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                  >
+                    <option value="series">Talk Series</option>
+                    <option value="book">Book Compilation</option>
+                    <option value="qa_book">Q&amp;A Volume</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                  Themes (comma-separated)
+                  <input
+                    type="text"
+                    value={themesRaw}
+                    onChange={(e) => setThemesRaw(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                  Summary / Editorial Note (optional)
+                  <input
+                    type="text"
+                    value={summary}
+                    onChange={(e) => setSummary(e.target.value)}
+                    placeholder="Brief description of this discourse or upload"
+                    className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--sattva-text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={extractQuotes}
+                    onChange={(e) => setExtractQuotes(e.target.checked)}
+                    className="size-4 rounded border-[var(--sattva-border-subtle)] accent-azure-500"
+                  />
+                  <Sparkles className="size-3.5 text-azure-300" />
+                  Auto-extract curated Quotes into Quote Archive
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={ingesting}
+                  className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-azure-500 to-azure-300 px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-md shadow-azure-500/25 disabled:opacity-50"
+                >
+                  <UploadCloud className="size-4" />
+                  {ingesting ? 'Ingesting...' : 'Run Ingestion Pipeline'}
+                </button>
+              </div>
+            </form>
+
+            {ingestError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-xs text-red-200"
+              >
+                {ingestError}
+              </div>
+            )}
+
+            {ingestResult && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-xs">
+                <div>
+                  <span className="font-semibold text-emerald-300">
+                    Ingested ({ingestResult.format.toUpperCase()}):
+                  </span>{' '}
+                  {ingestResult.talks_created} talk(s), {ingestResult.segments_created} segment(s),{' '}
+                  {ingestResult.quotes_created} quote(s).
+                </div>
+                <div className="flex gap-2">
+                  {ingestResult.talk_id && (
+                    <Link
+                      to={`/talk/${ingestResult.talk_id}`}
+                      className="rounded-full bg-azure-500 px-3 py-1 font-semibold text-white"
+                    >
+                      Open Talk
+                    </Link>
+                  )}
+                  <Link
+                    to={`/work/${ingestResult.work_slug}`}
+                    className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 font-semibold"
+                  >
+                    Open Work
+                  </Link>
+                </div>
+              </div>
+            )}
+          </SpotlightCard>
+
+          {/* Ingestion Job History */}
+          <SpotlightCard className="p-6">
+            <h2 className="sattva-eyebrow mb-4 text-azure-300">Recent Ingestion Jobs</h2>
+            {jobs.length === 0 ? (
+              <p className="text-sm text-[var(--sattva-text-muted)]">
+                No ingestion jobs run in this session yet. Upload a file, paste content, or link a
+                URL above.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {jobs.map((job) => (
+                  <div
+                    key={job.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--sattva-border-subtle)] p-3.5 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-azure-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-azure-300">
+                          {job.format}
+                        </span>
+                        <span className="font-semibold">{job.label}</span>
+                      </div>
+                      <p className="mt-1 text-[var(--sattva-text-muted)]">
+                        {job.talks_created} talks · {job.segments_created} segments ·{' '}
+                        {job.quotes_created} quotes {job.note ? `· ${job.note}` : ''}
+                      </p>
+                    </div>
+                    {job.talk_id && (
+                      <Link
+                        to={`/talk/${job.talk_id}`}
+                        className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 font-semibold hover:border-azure-300"
+                      >
+                        Inspect
+                      </Link>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </SpotlightCard>
+        </div>
+      )}
+
+      {/* TAB 3: CORPUS & QUOTES SNAPSHOT */}
+      {activeTab === 'corpus' && corpus && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <SpotlightCard className="p-6">
+            <h2 className="sattva-eyebrow mb-4 text-azure-300">
+              Recent Talks &amp; Media ({corpus.talks.length})
+            </h2>
+            <div className="space-y-2.5">
+              {corpus.talks.map((t) => (
+                <Link
+                  key={t.id}
+                  to={`/talk/${t.id}`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sattva-border-subtle)] p-3 text-xs transition hover:border-azure-300"
+                >
+                  <div>
+                    <p className="font-semibold">{t.title}</p>
+                    <p className="mt-0.5 text-[var(--sattva-text-muted)]">
+                      {t.language.toUpperCase()} · {t.transcript_status}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-azure-300">
+                    {t.audio_url && <Headphones className="size-3.5" />}
+                    {t.video_url && <Film className="size-3.5" />}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </SpotlightCard>
+
+          <SpotlightCard className="p-6">
+            <h2 className="sattva-eyebrow mb-4 text-azure-300">
+              Works &amp; Volumes ({corpus.works.length})
+            </h2>
+            <div className="space-y-2.5">
+              {corpus.works.map((w) => (
+                <Link
+                  key={w.id}
+                  to={`/work/${w.slug}`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sattva-border-subtle)] p-3 text-xs transition hover:border-azure-300"
+                >
+                  <div>
+                    <p className="font-semibold">{w.title}</p>
+                    <p className="mt-0.5 text-[var(--sattva-text-muted)]">
+                      {w.kind} · {w.language.toUpperCase()}
+                    </p>
+                  </div>
+                  <span className="font-mono text-[10px] text-azure-300">{w.slug}</span>
+                </Link>
+              ))}
+            </div>
+          </SpotlightCard>
+        </div>
+      )}
+
+      {/* TAB 4: ATTRIBUTION REPORTS */}
+      {activeTab === 'reports' && (
+        <SpotlightCard className="p-6">
+          <h2 className="sattva-eyebrow mb-4 text-azure-300">Attribution &amp; Transcript Reports</h2>
+          {overview.reports.length === 0 ? (
+            <p className="text-sm text-[var(--sattva-text-muted)]">No open reports in queue.</p>
+          ) : (
+            <div className="space-y-3">
+              {overview.reports.map((rep) => (
+                <div
+                  key={rep.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--sattva-border-subtle)] p-4"
+                >
+                  <div>
+                    <span className="sattva-eyebrow text-azure-300">
+                      {rep.item_type} · {rep.status}
+                    </span>
+                    <p className="mt-1 text-sm font-semibold">{rep.reason}</p>
+                    {rep.details && (
+                      <p className="text-xs text-[var(--sattva-text-muted)]">{rep.details}</p>
+                    )}
+                  </div>
+                  {rep.status !== 'resolved' && (
+                    <button
+                      type="button"
+                      onClick={() => handleResolveReport(rep.id)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-azure-500 px-3.5 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <CheckCircle2 className="size-3.5" />
+                      Resolve
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </SpotlightCard>
+      )}
+
+      {/* TAB 5: ADMIN SETTINGS */}
+      {activeTab === 'settings' && (
+        <div className="grid gap-6 md:grid-cols-2">
+          <SpotlightCard className="p-6">
+            <span className="sattva-eyebrow text-azure-300">Runtime &amp; Infrastructure</span>
+            <h2 className="mt-1 font-serif text-xl font-semibold">Core API Configuration</h2>
+            <dl className="mt-4 space-y-3 text-xs">
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Environment</dt>
+                <dd className="font-mono font-semibold">{overview.infrastructure.environment}</dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Database Engine</dt>
+                <dd className="font-semibold">{overview.infrastructure.database}</dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Redis Cache</dt>
+                <dd className="font-semibold">{overview.infrastructure.redis}</dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Google OAuth</dt>
+                <dd className="font-semibold">
+                  {overview.infrastructure.oauth_enabled ? 'Enabled' : 'Disabled'}
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Video Playback</dt>
+                <dd className="font-semibold">
+                  {overview.infrastructure.video_playback_enabled ? 'Enabled' : 'Disabled'}
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Default Page Limit</dt>
+                <dd className="font-mono">{overview.infrastructure.default_page_limit ?? 20}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--sattva-text-muted)]">Public Rate Limit</dt>
+                <dd className="font-mono">
+                  {overview.infrastructure.rate_limit_public_per_min ?? 120} req/min
+                </dd>
+              </div>
+            </dl>
+          </SpotlightCard>
+
+          <SpotlightCard className="p-6">
+            <span className="sattva-eyebrow text-azure-300">Security &amp; Ingestion</span>
+            <h2 className="mt-1 font-serif text-xl font-semibold">Admin Session &amp; Pipeline</h2>
+            <dl className="mt-4 space-y-3 text-xs">
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Admin Account</dt>
+                <dd className="font-mono font-semibold">
+                  {overview.infrastructure.admin_email ?? 'admin@sattva.app'}
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Session Token</dt>
+                <dd className="font-semibold text-emerald-300">Active (JWT Bearer)</dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Segment Chunking</dt>
+                <dd className="font-mono">320 words / chunk</dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">Media Upload Mount</dt>
+                <dd className="font-mono">/uploads/media</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--sattva-text-muted)]">API Endpoint</dt>
+                <dd className="font-mono">{webConfig.apiBaseUrl}</dd>
+              </div>
+            </dl>
+
+            <div className="mt-6 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/admin/ingest')}
+                className="rounded-full bg-azure-500 px-4 py-2 text-xs font-semibold text-white"
+              >
+                Open Content Ingestion
+              </button>
+              <Link
+                to="/settings"
+                className="rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-semibold hover:border-azure-300"
+              >
+                User App Settings
+              </Link>
+            </div>
+          </SpotlightCard>
+        </div>
+      )}
     </div>
   );
 }
