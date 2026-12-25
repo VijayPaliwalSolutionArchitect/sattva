@@ -15,6 +15,7 @@ from app.core.logging import configure_logging
 from app.infrastructure.db.models import Base
 from app.infrastructure.db.seed import seed_corpus
 from app.infrastructure.db.session import get_engine, get_session_factory
+from app.presentation.routers.admin import router as admin_router
 from app.presentation.routers.content import router as content_router
 from app.presentation.routers.user import router as user_router
 
@@ -71,6 +72,7 @@ def create_app(settings: SattvaSettings | None = None) -> FastAPI:
 
     app.include_router(content_router, prefix="/api/v1")
     app.include_router(user_router, prefix="/api/v1")
+    app.include_router(admin_router, prefix="/api/v1")
     return app
 
 

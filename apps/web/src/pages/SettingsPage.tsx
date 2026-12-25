@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { LogOut, UserCheck } from 'lucide-react';
+import { LogOut, ShieldCheck, UserCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { SUPPORTED_LANGUAGES } from '@sattva/shared';
 import { AccountAuthModal } from '@/components/AccountAuthModal';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -92,7 +93,7 @@ export function SettingsPage() {
           <div className="flex rounded-full border border-[var(--sattva-border-subtle)] p-1">
             {(
               [
-                { mode: 'dark' as const, label: 'Azure' },
+                { mode: 'dark' as const, label: 'Blue (Azure)' },
                 { mode: 'light' as const, label: 'Amber' },
               ] as const
             ).map(({ mode, label }) => (
@@ -166,9 +167,18 @@ export function SettingsPage() {
       <section className="sattva-card space-y-2 p-6">
         <h2 className="sattva-eyebrow text-azure-300">{t.settings.aboutSection}</h2>
         <p className="text-sm text-[var(--sattva-text-secondary)]">{t.settings.aboutBody}</p>
-        <p className="text-xs text-[var(--sattva-text-muted)]">
-          Version 1.0.0 · 7 Languages · Azure Design System
-        </p>
+        <div className="flex items-center justify-between pt-2">
+          <p className="text-xs text-[var(--sattva-text-muted)]">
+            Version 1.0.0 · 7 Languages · Blue &amp; Amber Design System
+          </p>
+          <Link
+            to="/admin"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-azure-300 hover:underline"
+          >
+            <ShieldCheck className="size-3.5" />
+            Admin Console
+          </Link>
+        </div>
       </section>
 
       <AccountAuthModal open={authOpen} onClose={() => setAuthOpen(false)} />

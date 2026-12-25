@@ -17,6 +17,7 @@ import { QuoteCardStudioModal } from '@/components/QuoteCardStudioModal';
 import { SpotlightCard } from '@/components/ui/SpotlightCard';
 import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
+import { localizeQuote, localizeTalk } from '@/lib/localizeContent';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
 const MOOD_CHECKIN = [
@@ -78,15 +79,18 @@ export function HomePage() {
   const apiLocale = locale === 'hi' ? 'hi' : 'en';
   const rhythm = getTimeOfDayRhythm();
 
-  const { data: dailyQuote } = useQuery({
+  const { data: rawDailyQuote } = useQuery({
     queryKey: ['dailyQuote', apiLocale],
     queryFn: () => sattvaApi.getDailyQuote(apiLocale),
   });
 
-  const { data: dailyTalk } = useQuery({
+  const { data: rawDailyTalk } = useQuery({
     queryKey: ['dailyTalk', apiLocale],
     queryFn: () => sattvaApi.getDailyTalk(apiLocale),
   });
+
+  const dailyQuote = rawDailyQuote ? localizeQuote(rawDailyQuote, locale) : undefined;
+  const dailyTalk = rawDailyTalk ? localizeTalk(rawDailyTalk, locale) : undefined;
 
   const todayLabel = new Intl.DateTimeFormat(locale, {
     weekday: 'long',

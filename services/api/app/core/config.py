@@ -71,6 +71,10 @@ class SattvaSettings(BaseSettings):
     enable_video_playback: bool = True
     auto_seed_dev_data: bool = True
 
+    # Admin Portal Credentials (override in production .env!)
+    admin_email: str = "admin@sattva.app"
+    admin_password: str = "SattvaAdmin@2026"
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> SattvaSettings:

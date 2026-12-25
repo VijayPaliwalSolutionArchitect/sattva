@@ -153,3 +153,28 @@ async def test_google_oauth_rejects_invalid_and_accepts_verified_token(
     assert me_res.status_code == 200
     assert me_res.json()["email"] == "arjun@sattva.app"
     assert me_res.json()["auth_provider"] == "google"
+
+
+@pytest.mark.asyncio
+async def test_admin_login_and_overview(client: AsyncClient) -> None:
+    bad = await client.post(
+        "/api/v1/admin/login",
+        json={"email": "admin@sattva.app", "password": "wrong-password"},
+    )
+    assert bad.status_code == 401
+
+    ok = await client.post(
+        "/api/v1/admin/login",
+        json={"email": "admin@sattva.app", "password": "SattvaAdmin@2026"},
+    )
+    assert ok.status_code == 200
+    admin_jwt = ok.json()["access_token"]
+
+    ov = await client.get(
+        "/api/v1/admin/overview",
+        headers={"Authorization": f"Bearer {admin_jwt}"},
+    )
+    assert ov.status_code == 200
+    data = ov.json()
+    assert data["counts"]["quotes"] >= 100
+    assert "database" in data["infrastructure"]

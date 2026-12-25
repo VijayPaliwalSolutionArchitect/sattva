@@ -6,6 +6,7 @@ import { QuoteCard } from '@/components/QuoteCard';
 import { QuoteCardStudioModal } from '@/components/QuoteCardStudioModal';
 import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
+import { localizeQuote } from '@/lib/localizeContent';
 import {
   type ReaderFontSize,
   type ReaderLineHeight,
@@ -42,14 +43,17 @@ export function ReadingRoomPage() {
   const [studioOpen, setStudioOpen] = useState(false);
   const [showTypeBar, setShowTypeBar] = useState(false);
 
-  const { data: quote } = useQuery({
+  const { locale } = useTranslation();
+  const { data: rawQuote } = useQuery({
     queryKey: ['quote', id],
     queryFn: () => sattvaApi.getQuoteDetail(id ?? 'quote-001'),
   });
 
-  if (!quote) {
+  if (!rawQuote) {
     return <div className="sattva-card h-72 animate-pulse p-8" />;
   }
+
+  const quote = localizeQuote(rawQuote, locale);
 
   const isSaved = savedQuoteIds.includes(quote.id);
 

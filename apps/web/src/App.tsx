@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
+import { AdminPage } from '@/pages/AdminPage';
 import { ArchivePage } from '@/pages/ArchivePage';
 import { AskPage } from '@/pages/AskPage';
 import { CorpusPage } from '@/pages/CorpusPage';
@@ -78,6 +79,7 @@ export function App() {
             <Route path="/saved" element={<SavedPage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/admin" element={<AdminPage />} />
           </Routes>
         </AppShell>
       </BrowserRouter>

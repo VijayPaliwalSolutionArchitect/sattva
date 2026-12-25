@@ -1,6 +1,7 @@
 import { Bookmark, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { QuoteDTO } from '@sattva/shared';
+import { localizeQuote } from '@/lib/localizeContent';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
 interface QuoteCardProps {
@@ -24,7 +25,8 @@ function renderHighlighted(text: string, query?: string) {
 }
 
 export function QuoteCard({ quote, highlightQuery }: QuoteCardProps) {
-  const { savedQuoteIds, toggleSaveQuote } = useSattvaStore();
+  const { savedQuoteIds, toggleSaveQuote, locale } = useSattvaStore();
+  const localized = localizeQuote(quote, locale);
   const isSaved = savedQuoteIds.includes(quote.id);
   const primaryTheme = quote.themes[0]?.toUpperCase() ?? 'WISDOM';
 
@@ -55,7 +57,7 @@ export function QuoteCard({ quote, highlightQuery }: QuoteCardProps) {
 
       <Link to={`/quote/${quote.id}`} className="block flex-1">
         <p className="font-serif text-lg leading-relaxed text-[var(--sattva-text-primary)]">
-          “{renderHighlighted(quote.text, highlightQuery)}”
+          “{renderHighlighted(localized.text, highlightQuery)}”
         </p>
 
         <div className="mt-4 flex items-center justify-between text-xs text-[var(--sattva-text-muted)]">
