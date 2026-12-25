@@ -161,3 +161,9 @@ sudo certbot --nginx -d sattva.yourdomain.com
 ```bash
 gunzip -c /opt/sattva/backups/sattva_YYYY-MM-DD.sql.gz | docker compose exec -T postgres psql -U sattva -d sattva
 ```
+
+---
+
+## 7. Latest Production Verification Notes (`2026-12-25`)
+- **SPA Static Build & Assets**: Build `apps/web` with `npm run build` (`dist/`), ensure Nginx/Caddy serves `try_files $uri /index.html` for React Router routes (`/archive`, `/paths`, `/corpus`, `/meditations`, `/journal`, `/saved`, `/ask`, `/radio`, `/wisdom-graph`), and verify `public/brand/logo.png` + `public/favicon.ico` are present.
+- **Standalone Offline Mode**: When `services/api` is not deployed yet, `apps/web` automatically falls back to `fallbackCorpus.ts` without crashing.
