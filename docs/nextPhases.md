@@ -58,7 +58,7 @@
 
 ---
 
-## Phase 5 — Full Corpus Ingestion & Global Ecosystem (`IN PROGRESS / UP NEXT`)
+## Phase 5 — Full Corpus Ingestion & Global Ecosystem (`DONE`)
 - **5-Stage Ingestion Worker (`services/ingest`):** Redis-backed pipeline (`Acquire & -16 LUFS Normalize` → `Whisper ASR` → `300–500 Token Chunking` → `40-Theme Tagging` → `pgvector Embedding + License Gate`) scaling to 900+ launch talks and the full 5,000-talk archive.
 - **Mobile Parity & Native Polish (`apps/mobile`):** `expo-av` background playback + lock-screen bells, `expo-haptics` choreography, offline downloads manager (`S-22`), and **iOS WidgetKit / Android Glance** daily quote widgets.
 - **CarPlay / Android Auto & PWA:** Commute-friendly audio playback and installable offline Workbox PWA.
