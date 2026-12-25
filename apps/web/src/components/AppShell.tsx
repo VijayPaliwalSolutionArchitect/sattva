@@ -18,6 +18,7 @@ import {
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { CommandSpotlight } from '@/components/CommandSpotlight';
 import { PlayerBar } from '@/components/PlayerBar';
+import { ReadModeOverlay } from '@/components/ReadModeOverlay';
 import { WelcomeSplash } from '@/components/WelcomeSplash';
 import { webConfig } from '@/config/env';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -29,6 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [readModeOpen, setReadModeOpen] = useState(false);
 
   const navItems = [
     { to: '/', label: t.nav.home, icon: Home },
@@ -124,9 +126,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <button
               type="button"
-              onClick={() => window.print()}
-              aria-label="Read Mode / Export PDF"
-              title="Read Mode / Save as PDF"
+              onClick={() => setReadModeOpen(true)}
+              aria-label="Royal Read Mode"
+              title="Royal Read Mode (Novel Paper)"
               className="flex size-9 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] transition hover:border-azure-300"
             >
               <FileText className="size-4" />
@@ -239,6 +241,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Global Command Spotlight (Cmd+K / Ctrl+K) */}
       <CommandSpotlight open={spotlightOpen} onClose={() => setSpotlightOpen(false)} />
+
+      {/* Royal Novel-Paper Read Mode */}
+      <ReadModeOverlay open={readModeOpen} onClose={() => setReadModeOpen(false)} />
 
       {/* Mobile Floating Pill Bottom Navigation (Home · Archive · FAB · Corpus · Saved) */}
       <nav

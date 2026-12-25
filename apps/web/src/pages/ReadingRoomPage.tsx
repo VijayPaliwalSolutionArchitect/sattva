@@ -4,6 +4,7 @@ import { ArrowLeft, Bookmark, Copy, FileText, Image as ImageIcon, Play, Sparkles
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QuoteCard } from '@/components/QuoteCard';
 import { QuoteCardStudioModal } from '@/components/QuoteCardStudioModal';
+import { ReadModeOverlay } from '@/components/ReadModeOverlay';
 import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
 import { localizeQuote } from '@/lib/localizeContent';
@@ -42,6 +43,7 @@ export function ReadingRoomPage() {
   const [copied, setCopied] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [showTypeBar, setShowTypeBar] = useState(false);
+  const [readModeOpen, setReadModeOpen] = useState(false);
 
   const { locale } = useTranslation();
   const { data: rawQuote } = useQuery({
@@ -100,9 +102,9 @@ export function ReadingRoomPage() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
-            aria-label="Read Mode PDF"
-            title="Read Mode / Save as PDF"
+            onClick={() => setReadModeOpen(true)}
+            aria-label="Royal Read Mode"
+            title="Royal Read Mode (Novel Paper)"
             className="flex size-10 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] hover:border-azure-300"
           >
             <FileText className="size-4" />
@@ -228,9 +230,9 @@ export function ReadingRoomPage() {
 
           <button
             type="button"
-            onClick={() => window.print()}
-            aria-label="Read Mode PDF"
-            title="Read Mode / Save as PDF"
+            onClick={() => setReadModeOpen(true)}
+            aria-label="Royal Read Mode"
+            title="Royal Read Mode (Novel Paper)"
             className="flex size-10 items-center justify-center rounded-full border border-[var(--sattva-border-subtle)] hover:border-azure-300"
           >
             <FileText className="size-4" />
@@ -309,6 +311,8 @@ export function ReadingRoomPage() {
         open={studioOpen}
         onClose={() => setStudioOpen(false)}
       />
+
+      <ReadModeOverlay open={readModeOpen} onClose={() => setReadModeOpen(false)} />
     </div>
   );
 }
