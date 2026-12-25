@@ -59,6 +59,7 @@ openssl rand -hex 32
    - `SATTVA_DATABASE_URL=postgresql+asyncpg://sattva:<STRONG_DB_PASSWORD>@postgres:5432/sattva`
    - `SATTVA_REDIS_URL=redis://redis:6379/0`
    - `SATTVA_CORS_ORIGINS=["https://sattva.yourdomain.com"]`
+   - `SATTVA_GOOGLE_CLIENT_ID=<your-google-oauth-client-id>`
    - `SATTVA_AUTO_SEED_DEV_DATA=false` (run Alembic migrations + seed explicitly)
 
 2. **`services/ai/.env`**:
@@ -67,6 +68,7 @@ openssl rand -hex 32
    - `SATTVA_AI_DATABASE_URL=postgresql+asyncpg://sattva:<STRONG_DB_PASSWORD>@postgres:5432/sattva`
    - `SATTVA_AI_LLM_BASE_URL=https://api.openai.com/v1` (or your preferred OpenAI-compatible provider)
    - `SATTVA_AI_LLM_API_KEY=<your-llm-api-key>`
+   - `SATTVA_AI_EMBEDDING_MODEL=BAAI/bge-m3` (cross-lingual retrieval)
    - `SATTVA_AI_CORS_ORIGINS=["https://sattva.yourdomain.com"]`
 
 ---
@@ -87,8 +89,10 @@ docker compose exec api python -m app.infrastructure.db.seed
 ### Build Static Web Bundle (`apps/web`)
 ```bash
 npm ci
-VITE_API_BASE_URL=https://api.sattva.yourdomain.com \
-VITE_AI_BASE_URL=https://api.sattva.yourdomain.com \
+npm run build --workspace=@sattva/shared
+VITE_API_BASE_URL=https://sattva.yourdomain.com \
+VITE_AI_BASE_URL=https://sattva.yourdomain.com \
+VITE_GOOGLE_CLIENT_ID=<your-google-oauth-client-id> \
 npm run build --workspace=@sattva/web
 ```
 Copy `apps/web/dist/` to `/var/www/sattva`:
@@ -110,6 +114,12 @@ server {
 
     root /var/www/sattva;
     index index.html;
+
+    # PWA Service Worker (must never be aggressively cached)
+    location = /sw.js {
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        try_files $uri =404;
+    }
 
     # SPA routing for React Router
     location / {
@@ -160,6 +170,25 @@ sudo certbot --nginx -d sattva.yourdomain.com
 ### One-Command Restore Verification
 ```bash
 gunzip -c /opt/sattva/backups/sattva_YYYY-MM-DD.sql.gz | docker compose exec -T postgres psql -U sattva -d sattva
+```
+
+---
+
+## 7. Post-Deploy Smoke Test & Content Ingestion
+
+```bash
+# 1. Verify Core API & AI Sidecar health
+curl -fsS https://sattva.yourdomain.com/api/v1/daily/quote
+curl -fsS http://127.0.0.1:8001/health
+
+# 2. Verify PWA manifest & Service Worker headers
+curl -I https://sattva.yourdomain.com/sw.js
+curl -fsS https://sattva.yourdomain.com/manifest.webmanifest
+
+# 3. Zero-downtime update workflow on VPS
+cd /opt/sattva && git pull origin main
+docker compose up -d --build
+docker compose exec api alembic upgrade head
 ```
 
 ---
