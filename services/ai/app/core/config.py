@@ -43,13 +43,17 @@ class AiSidecarSettings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str = ""
     chat_model: str = "gpt-4o-mini"
-    embedding_model: str = "text-embedding-3-small"
+    embedding_model: str = "BAAI/bge-m3"
     llm_timeout_sec: float = 30.0
 
-    # Retrieval & Guardrails
+    # Retrieval, Cross-Lingual & Guardrails
     retrieval_top_k: int = 4
     max_answer_words: int = 220
     rate_limit_per_hour: int = 20
+    eval_min_hit_at_4: float = 0.85
+    supported_locales: list[str] = Field(
+        default_factory=lambda: ["en", "hi", "es", "de", "pt", "ja", "fr"]
+    )
     enabled: bool = True
 
     jwt_secret: str = "dev-only-change-me-in-production-32bytes-min"

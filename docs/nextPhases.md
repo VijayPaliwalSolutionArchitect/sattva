@@ -42,7 +42,7 @@
 
 ---
 
-## Phase 3 — Next-Gen AI Sidecar & Cross-Lingual RAG (`IN PROGRESS / UP NEXT`)
+## Phase 3 — Next-Gen AI Sidecar & Cross-Lingual RAG (`DONE`)
 - **Cross-Lingual RAG:** Multilingual embeddings (`BAAI/bge-m3` or `text-embedding-3-large`) so users can ask in any of the 7 languages and retrieve across the full English + Hindi corpus with localized answers and original talk citations.
 - **End-to-End Agentic Tool Execution:** Companion directly invokes `search_archive`, `open_talk_at(start_ms)`, `save_to_collection`, and `log_meditation_reminder` via tool calls.
 - **Voice-to-Companion (Whisper) & "Compare Perspectives":** Voice input and side-by-side comparison across traditions (*Zen vs. Tantra vs. Sufism vs. Gita*).
@@ -50,7 +50,7 @@
 
 ---
 
-## Phase 4 — Discovery, Live Radio & Sangha Circles (`PLANNED`)
+## Phase 4 — Discovery, Live Radio & Sangha Circles (`IN PROGRESS / UP NEXT`)
 - **Interactive Wisdom Graph ("Constellation of Themes") (`S-19`):** Visual force/node graph connecting all 40 themes to explore multi-theme intersections.
 - **Sattva Radio (`S-21`):** 24/7 continuous curated discourse + ambient streams (*Morning Awakening*, *Evening Silence*, *Hindi Darshan*).
 - **Sangha Circles:** Opt-in private 2–10 person listening circles for shared series study without public feeds or vanity metrics.

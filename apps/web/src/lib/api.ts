@@ -1,4 +1,5 @@
 import type {
+  AskActionEvent,
   AskSourceRef,
   CursorPage,
   QuoteDTO,
@@ -243,9 +244,14 @@ export const sattvaApi = {
     callbacks: {
       onToken: (token: string) => void;
       onSources: (refs: AskSourceRef[]) => void;
+      onAction?: (action: AskActionEvent) => void;
       onDone: () => void;
     },
-    fromQuoteId?: string,
+    options?: {
+      fromQuoteId?: string;
+      locale?: string;
+      mode?: 'standard' | 'compare';
+    },
   ): Promise<void> {
     try {
       const res = await fetch(`${webConfig.aiBaseUrl}/api/v1/ask`, {
@@ -253,7 +259,9 @@ export const sattvaApi = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question,
-          context: fromQuoteId ? { from_quote_id: fromQuoteId } : undefined,
+          locale: options?.locale ?? 'en',
+          mode: options?.mode ?? 'standard',
+          context: options?.fromQuoteId ? { from_quote_id: options.fromQuoteId } : undefined,
         }),
       });
 
@@ -283,6 +291,9 @@ export const sattvaApi = {
           const parsed = JSON.parse(dataStr);
           if (eventType === 'token' && parsed.t) callbacks.onToken(parsed.t);
           if (eventType === 'sources' && parsed.refs) callbacks.onSources(parsed.refs);
+          if (eventType === 'action' && parsed.tool && callbacks.onAction) {
+            callbacks.onAction(parsed as AskActionEvent);
+          }
         }
       }
       callbacks.onDone();

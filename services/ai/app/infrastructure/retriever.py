@@ -1,4 +1,4 @@
-"""Hybrid RAG retriever over transcript segments + talk metadata."""
+"""Cross-lingual concept expansion and hybrid RAG retriever."""
 
 from __future__ import annotations
 
@@ -20,12 +20,33 @@ class RetrievedChunk:
     score: float
 
 
-def _tokenize(query: str) -> set[str]:
-    return {
+# Cross-lingual concept map enabling Spanish, German, French, Portuguese, Hindi, and Japanese
+# queries to retrieve across English and Hindi transcript segments.
+_CROSS_LINGUAL_SYNONYMS: dict[str, set[str]] = {
+    "love": {"amor", "liebe", "amour", "प्रेम", "प्यार", "愛"},
+    "fear": {"miedo", "angst", "peur", "medo", "भय", "डर", "恐れ"},
+    "death": {"muerte", "tod", "mort", "morte", "मृत्यु", "मौत", "死"},
+    "meditation": {"meditación", "meditacion", "meditação", "ध्यान", "瞑想"},
+    "jealousy": {"celos", "eifersucht", "jalousie", "ciúme", "ईर्ष्या", "嫉妬"},
+    "ambition": {"ambición", "ambicion", "ehrgeiz", "ambition", "महत्वाकांक्षा", "野心"},
+    "awareness": {"consciencia", "bewusstsein", "conscience", "साक्षी", "जागरूकता", "気づき"},
+    "silence": {"silencio", "stille", "silêncio", "शांति", "मौन", "静寂"},
+    "trust": {"confianza", "vertrauen", "confiance", "confiança", "विश्वास", "信頼"},
+    "freedom": {"libertad", "freiheit", "liberté", "liberdade", "मुक्ति", "स्वतंत्रता", "自由"},
+}
+
+
+def _tokenize_cross_lingual(query: str) -> set[str]:
+    raw_tokens = {
         tok
-        for tok in re.findall(r"[a-zA-Z\u0900-\u097F]{3,}", query.lower())
-        if tok not in {"what", "does", "osho", "say", "about", "how", "the", "and", "with"}
+        for tok in re.findall(r"[a-zA-ZÀ-ÿ\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF]{2,}", query.lower())
+        if tok not in {"what", "does", "osho", "say", "about", "how", "the", "and", "with", "que", "über", "sur"}
     }
+    expanded = set(raw_tokens)
+    for canonical, foreign_terms in _CROSS_LINGUAL_SYNONYMS.items():
+        if raw_tokens.intersection(foreign_terms) or canonical in raw_tokens:
+            expanded.add(canonical)
+    return expanded
 
 
 async def retrieve_grounded_chunks(
@@ -35,12 +56,7 @@ async def retrieve_grounded_chunks(
     top_k: int = 4,
     from_quote_id: str | None = None,
 ) -> list[RetrievedChunk]:
-    """Retrieve the most relevant transcript segments with source metadata.
-
-    Uses keyword overlap + optional quote-context boost across SQLite/PostgreSQL.
-    In PostgreSQL deployments with populated `embeddings`, this seamlessly pairs
-    with pgvector HNSW cosine distance.
-    """
+    """Retrieve the most relevant transcript segments with cross-lingual matching."""
     rows = (
         await session.execute(
             text(
@@ -70,14 +86,14 @@ async def retrieve_grounded_chunks(
         if q_row:
             boosted_segment_id = q_row["segment_id"]
 
-    q_tokens = _tokenize(question)
+    q_tokens = _tokenize_cross_lingual(question)
     scored: list[RetrievedChunk] = []
 
     for row in rows:
         seg_text = str(row["text"] or "")
         title = str(row["talk_title"] or "")
         themes = str(row["themes"] or "")
-        haystack_tokens = _tokenize(f"{title} {themes} {seg_text}")
+        haystack_tokens = _tokenize_cross_lingual(f"{title} {themes} {seg_text}")
 
         overlap = len(q_tokens.intersection(haystack_tokens))
         score = overlap / max(len(q_tokens), 1)

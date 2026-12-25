@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
+from typing import Literal
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -47,6 +49,8 @@ class AskContextDTO(BaseModel):
 class AskRequestDTO(BaseModel):
     thread_id: str | None = None
     question: str = Field(min_length=2, max_length=1000)
+    locale: str = "en"
+    mode: Literal["standard", "compare"] = "standard"
     context: AskContextDTO | None = None
 
 
@@ -90,6 +94,8 @@ def create_ai_app(settings: AiSidecarSettings | None = None) -> FastAPI:
                 cfg,
                 question=body.question,
                 thread_id=body.thread_id,
+                locale=body.locale,
+                mode=body.mode,
                 from_quote_id=body.context.from_quote_id if body.context else None,
             ),
             media_type="text/event-stream",
