@@ -135,7 +135,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <img
                 src="/brand/logo.png"
                 alt="Sattva Brand Logo"
-                className="size-8 rounded-lg bg-white/95 object-contain p-0.5 shadow-xs"
+                className="size-8 rounded-lg object-cover shadow-xs ring-1 ring-amber-300/25"
               />
               <span>
                 Sattva<span className="text-azure-500">.</span>
@@ -324,7 +324,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <img
                       src="/brand/logo.png"
                       alt="Sattva"
-                      className="size-7 rounded-lg bg-white/95 object-contain p-0.5"
+                      className="size-7 rounded-lg object-cover ring-1 ring-amber-300/25"
                     />
                     <span>
                       Sattva<span className="text-azure-500">.</span>

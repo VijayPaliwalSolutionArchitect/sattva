@@ -440,6 +440,32 @@ export function HomePage() {
             </div>
           </div>
         </SpotlightCard>
+
+        {/* Rectangular Brand Sanctuary Banner */}
+        <SpotlightCard delay={0.36} className="overflow-hidden p-0 md:col-span-12">
+          <div className="relative overflow-hidden rounded-2xl">
+            <img
+              src="/brand/og-cover.png"
+              alt="Sattva — Osho's Wisdom, Free for All"
+              className="h-56 w-full object-cover object-center transition duration-700 hover:scale-[1.02] sm:h-72 md:h-80"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+            <div className="absolute bottom-4 right-4 flex flex-wrap gap-2">
+              <Link
+                to="/archive"
+                className="rounded-full bg-black/60 px-4 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-azure-500"
+              >
+                Browse Archive →
+              </Link>
+              <Link
+                to="/ask"
+                className="rounded-full bg-azure-500/90 px-4 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-azure-400"
+              >
+                Ask Companion
+              </Link>
+            </div>
+          </div>
+        </SpotlightCard>
       </div>
 
       {dailyQuote && (
