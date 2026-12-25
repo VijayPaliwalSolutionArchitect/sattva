@@ -37,12 +37,12 @@ export function SpotlightCard({
       ref={cardRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setCoords((c) => ({ ...c, active: false }))}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.12 }}
-      whileHover={prefersReducedMotion ? undefined : { y: -3, scale: 1.006 }}
-      transition={{ duration: 0.42, delay, ease: [0.22, 1, 0.36, 1] }}
-      className={`relative overflow-hidden rounded-[18px] border border-[var(--sattva-border-subtle)] transition-colors duration-200 hover:border-azure-300/60 ${
+      whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+      transition={{ duration: 0.34, delay, ease: [0.2, 0, 0, 1] }}
+      className={`relative overflow-hidden rounded-[22px] border border-[var(--sattva-border-subtle)] transition-colors duration-200 hover:border-azure-300/60 ${
         elevated ? 'bg-[var(--sattva-bg-elevated)]' : 'bg-[var(--sattva-bg-surface)]'
       } ${className}`}
     >

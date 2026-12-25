@@ -162,7 +162,7 @@ export function HomePage() {
       </motion.div>
 
       {/* Stitch-Researched Emotion-First Check-In Bar */}
-      <div className="sattva-card p-4">
+      <div className="rounded-[22px] border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="sattva-eyebrow text-azure-300">How are you feeling today?</span>
           <div className="flex flex-wrap gap-2">
@@ -200,8 +200,8 @@ export function HomePage() {
         )}
       </div>
 
-      {/* Bento Grid */}
-      <div className="grid gap-4 md:grid-cols-12">
+      {/* Symmetrical 12-Column Bento Grid (8+4 · 6+3+3 · 6+6 · 12) */}
+      <div className="grid gap-5 md:grid-cols-12">
         {/* Hero Quote of the Day (8 cols) */}
         <motion.section
           aria-label={t.home.quoteOfDay}
@@ -278,8 +278,8 @@ export function HomePage() {
           </div>
         </motion.section>
 
-        {/* Right Column Bento Stack (4 cols) */}
-        <div className="grid gap-4 md:col-span-4">
+        {/* Right Column Bento Stack (4 cols, flush with Hero height) */}
+        <div className="grid grid-rows-2 gap-5 md:col-span-4">
           <SpotlightCard delay={0.06} className="p-5">
             <Link to="/meditations" className="flex h-full flex-col justify-between">
               <div className="flex items-center justify-between">
@@ -316,9 +316,9 @@ export function HomePage() {
           </SpotlightCard>
         </div>
 
-        {/* Today's Talk (6 cols) */}
-        {dailyTalk && (
-          <SpotlightCard delay={0.16} className="p-6 md:col-span-6">
+        {/* Today's Talk (6 cols, symmetrical fallback while loading) */}
+        <SpotlightCard delay={0.16} className="p-6 md:col-span-6">
+          {dailyTalk ? (
             <div className="flex h-full flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div className="space-y-2">
                 <span className="sattva-eyebrow inline-flex items-center gap-1.5 text-azure-300">
@@ -344,8 +344,22 @@ export function HomePage() {
                 {t.home.listenNow}
               </button>
             </div>
-          </SpotlightCard>
-        )}
+          ) : (
+            <div className="flex h-full flex-col justify-between gap-3">
+              <span className="sattva-eyebrow text-azure-300">{t.home.todaysTalk}</span>
+              <h2 className="font-serif text-2xl font-semibold">The Art of Dying</h2>
+              <p className="text-sm text-[var(--sattva-text-secondary)]">
+                Osho speaks on dying to the past every moment so consciousness remains fresh.
+              </p>
+              <Link
+                to="/archive"
+                className="text-xs font-semibold uppercase tracking-wider text-azure-300 hover:underline"
+              >
+                Open Discourse →
+              </Link>
+            </div>
+          )}
+        </SpotlightCard>
 
         {/* Sattva Paths Progress Bento (3 cols) */}
         <SpotlightCard delay={0.2} className="p-6 md:col-span-3">
