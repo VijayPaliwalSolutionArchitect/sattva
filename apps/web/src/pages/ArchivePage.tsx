@@ -30,9 +30,25 @@ export function ArchivePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-serif text-3xl font-semibold md:text-4xl">{t.archive.title}</h1>
-        <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">{t.archive.subtitle}</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-3xl font-semibold md:text-4xl">{t.archive.title}</h1>
+          <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">{t.archive.subtitle}</p>
+        </div>
+        <div className="flex gap-2">
+          <Link
+            to="/corpus"
+            className="rounded-full border border-[var(--sattva-border-subtle)] px-3.5 py-1.5 text-xs font-medium text-[var(--sattva-text-secondary)] hover:border-azure-300"
+          >
+            Corpus Library
+          </Link>
+          <Link
+            to="/wisdom-graph"
+            className="rounded-full border border-[var(--sattva-border-subtle)] px-3.5 py-1.5 text-xs font-medium text-[var(--sattva-text-secondary)] hover:border-azure-300"
+          >
+            Wisdom Graph
+          </Link>
+        </div>
       </div>
 
       {/* Search Field */}

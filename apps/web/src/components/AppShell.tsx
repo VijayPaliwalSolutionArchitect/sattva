@@ -4,7 +4,6 @@ import {
   Bookmark,
   BookOpen,
   Compass,
-  Feather,
   Flame,
   Home,
   Layers,
@@ -33,10 +32,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navItems = [
     { to: '/', label: t.nav.home, icon: Home },
     { to: '/archive', label: t.nav.archive, icon: Layers },
-    { to: '/paths', label: 'Paths', icon: Flame },
-    { to: '/corpus', label: t.nav.corpus, icon: BookOpen },
     { to: '/meditations', label: t.nav.meditate, icon: Compass },
-    { to: '/journal', label: 'Journal', icon: Feather },
+    { to: '/paths', label: 'Paths', icon: Flame },
     { to: '/saved', label: t.nav.saved, icon: Bookmark },
   ];
 

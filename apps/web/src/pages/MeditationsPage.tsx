@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Bell, Pause, Play, Sparkles, Volume2, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Bell, Pause, Play, Radio, Sparkles, Volume2, X } from 'lucide-react';
 import { MEDITATION_TECHNIQUES, type MeditationTechnique } from '@sattva/shared';
 import { SpotlightCard } from '@/components/ui/SpotlightCard';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -80,7 +81,16 @@ export function MeditationsPage() {
           <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">{t.meditations.subtitle}</p>
         </div>
 
-        {/* Ambient Soundscape Selector */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/radio"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] px-3.5 py-2 text-xs font-semibold text-azure-300 hover:border-azure-300"
+          >
+            <Radio className="size-3.5" />
+            Sattva Radio
+          </Link>
+
+          {/* Ambient Soundscape Selector */}
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] px-3 py-2">
           <Volume2 className="size-4 text-azure-300" />
           {SOUNDSCAPES.map((s) => (
@@ -97,6 +107,7 @@ export function MeditationsPage() {
               {s.label}
             </button>
           ))}
+          </div>
         </div>
       </div>
 

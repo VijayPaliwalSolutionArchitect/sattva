@@ -19,6 +19,37 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { sattvaApi } from '@/lib/api';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
+const MOOD_CHECKIN = [
+  {
+    id: 'restless',
+    label: 'Restless',
+    recommendation: 'Release tension through 5-stage OSHO Dynamic or listen to "The Art of Dying".',
+    ctaLabel: 'Start OSHO Dynamic',
+    to: '/meditations',
+  },
+  {
+    id: 'clarity',
+    label: 'Seeking Clarity',
+    recommendation: 'Listen to "Being in Trust" or ask Sattva Companion any question.',
+    ctaLabel: 'Ask Companion',
+    to: '/ask',
+  },
+  {
+    id: 'love',
+    label: 'Heart & Love',
+    recommendation: 'Explore "Love Beyond Jealousy" from The Book of Woman.',
+    ctaLabel: 'Open Talk',
+    to: '/talk/talk-love-and-jealousy',
+  },
+  {
+    id: 'silence',
+    label: 'Deep Silence',
+    recommendation: 'One-tap Sattva Radio: Evening Silence with Himalayan Rain.',
+    ctaLabel: 'Tune In',
+    to: '/radio',
+  },
+] as const;
+
 function getTimeOfDayRhythm() {
   const hour = new Date().getHours();
   if (hour >= 5 && hour < 10) return { label: 'Dawn Stillness', glow: 'from-[#0D2B4E] via-[#0057B8] to-[#339DFF]' };
@@ -42,6 +73,7 @@ export function HomePage() {
   const { t } = useTranslation();
   const prefersReducedMotion = useReducedMotion();
   const [studioOpen, setStudioOpen] = useState(false);
+  const [selectedMood, setSelectedMood] = useState<(typeof MOOD_CHECKIN)[number] | null>(null);
 
   const apiLocale = locale === 'hi' ? 'hi' : 'en';
   const rhythm = getTimeOfDayRhythm();
@@ -124,6 +156,45 @@ export function HomePage() {
           </Link>
         </div>
       </motion.div>
+
+      {/* Stitch-Researched Emotion-First Check-In Bar */}
+      <div className="sattva-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="sattva-eyebrow text-azure-300">How are you feeling today?</span>
+          <div className="flex flex-wrap gap-2">
+            {MOOD_CHECKIN.map((mood) => {
+              const active = selectedMood?.id === mood.id;
+              return (
+                <button
+                  key={mood.id}
+                  type="button"
+                  onClick={() => setSelectedMood(active ? null : mood)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? 'bg-azure-500 text-white shadow-md shadow-azure-500/25'
+                      : 'border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)] hover:border-azure-300'
+                  }`}
+                >
+                  {mood.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {selectedMood && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sattva-border-subtle)] pt-3">
+            <p className="text-sm text-[var(--sattva-text-secondary)]">
+              {selectedMood.recommendation}
+            </p>
+            <Link
+              to={selectedMood.to}
+              className="rounded-full bg-azure-500 px-4 py-1.5 text-xs font-semibold text-white hover:brightness-110"
+            >
+              {selectedMood.ctaLabel} →
+            </Link>
+          </div>
+        )}
+      </div>
 
       {/* Bento Grid */}
       <div className="grid gap-4 md:grid-cols-12">
