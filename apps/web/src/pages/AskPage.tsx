@@ -257,7 +257,7 @@ export function AskPage() {
 
         {/* Suggested Starters & Input */}
         <div className="border-t border-[var(--sattva-border-subtle)] p-4">
-          <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
+          <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto pb-1">
             {STARTER_PROMPTS.map((p) => (
               <button
                 key={p}

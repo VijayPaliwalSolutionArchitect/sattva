@@ -22,15 +22,15 @@ interface CommandSpotlightProps {
 }
 
 const QUICK_ROUTES = [
-  { label: 'Home Bento Dashboard', to: '/', icon: Home, group: 'Navigate' },
-  { label: 'Sattva Radio (24/7 Curated Stream)', to: '/radio', icon: Headphones, group: 'Navigate' },
-  { label: 'Constellation of Themes (Wisdom Graph)', to: '/wisdom-graph', icon: Layers, group: 'Navigate' },
-  { label: 'Sattva Paths (7 & 21-Day Journeys)', to: '/paths', icon: Flame, group: 'Navigate' },
+  { label: 'Home — Today’s Stillness', to: '/', icon: Home, group: 'Navigate' },
+  { label: 'Sattva Radio — 24/7 Curated Stream', to: '/radio', icon: Headphones, group: 'Navigate' },
+  { label: 'Constellation of Themes', to: '/wisdom-graph', icon: Layers, group: 'Navigate' },
+  { label: 'Sattva Paths — Guided Journeys', to: '/paths', icon: Flame, group: 'Navigate' },
   { label: 'Private Reflection Journal', to: '/journal', icon: Feather, group: 'Navigate' },
-  { label: 'The Archive (Quotes & Search)', to: '/archive', icon: Layers, group: 'Navigate' },
-  { label: 'Corpus Library (Series & Books)', to: '/corpus', icon: BookOpen, group: 'Navigate' },
+  { label: 'The Archive — Quotes & Search', to: '/archive', icon: Layers, group: 'Navigate' },
+  { label: 'Corpus Library — Series & Books', to: '/corpus', icon: BookOpen, group: 'Navigate' },
   { label: 'Meditations Studio', to: '/meditations', icon: Compass, group: 'Navigate' },
-  { label: 'Ask Sattva Companion (AI)', to: '/ask', icon: Sparkles, group: 'Navigate' },
+  { label: 'Ask Sattva Companion', to: '/ask', icon: Sparkles, group: 'Navigate' },
 ];
 
 export function CommandSpotlight({ open, onClose }: CommandSpotlightProps) {

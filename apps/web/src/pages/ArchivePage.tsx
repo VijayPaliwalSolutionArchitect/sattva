@@ -104,7 +104,7 @@ export function ArchivePage() {
       <div
         role="tablist"
         aria-label="Filter by theme"
-        className="flex gap-2 overflow-x-auto pb-2"
+        className="no-scrollbar flex gap-2 overflow-x-auto pb-2"
       >
         <button
           type="button"
