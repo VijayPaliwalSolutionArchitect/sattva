@@ -137,9 +137,11 @@ export function ReadModeOverlay({ open, onClose }: ReadModeOverlayProps) {
           animate={{ opacity: 1 }}
           exit={prefersReducedMotion ? undefined : { opacity: 0 }}
           transition={{ duration: 0.25 }}
-          className={`fixed inset-0 z-50 flex flex-col overflow-y-auto transition-colors duration-300 ${
-            isDark ? 'bg-[#0B111B] text-[#EFECE6]' : 'bg-[#FAF6EE] text-[#1C1917]'
-          }`}
+          style={{
+            backgroundColor: isDark ? '#0B111B' : '#FAF6EE',
+            color: isDark ? '#EFECE6' : '#1C1917',
+          }}
+          className="fixed inset-0 z-50 flex flex-col overflow-y-auto transition-colors duration-300"
         >
           {/* Minimal Top Bar */}
           <div
@@ -216,7 +218,13 @@ export function ReadModeOverlay({ open, onClose }: ReadModeOverlayProps) {
           </div>
 
           {/* Whole-Page Book Folio Column */}
-          <article className="mx-auto w-full max-w-[68ch] flex-1 px-6 py-12 md:py-16">
+          <article
+            style={{
+              backgroundColor: isDark ? '#0B111B' : '#FAF6EE',
+              color: isDark ? '#EFECE6' : '#1C1917',
+            }}
+            className="mx-auto w-full max-w-[68ch] flex-1 px-6 py-12 md:py-16"
+          >
             <p
               className={`font-sans text-[11px] font-semibold uppercase tracking-[0.16em] ${
                 isDark ? 'text-[#94A3B8]' : 'text-[#8C7A62]'
