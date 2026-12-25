@@ -161,6 +161,8 @@ def main() -> int:
                 ("/quote/quote-001", "OSHO"),
                 ("/work/from-death-to-deathlessness", "From Death to Deathlessness"),
                 ("/talk/talk-art-of-dying", "The Art of Dying"),
+                ("/radio", "Sattva Radio"),
+                ("/wisdom-graph", "Constellation of Themes"),
             ]
 
             def check_all_routes():

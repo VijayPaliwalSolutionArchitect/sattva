@@ -9,10 +9,12 @@ import { HomePage } from '@/pages/HomePage';
 import { JournalPage } from '@/pages/JournalPage';
 import { MeditationsPage } from '@/pages/MeditationsPage';
 import { PathsPage } from '@/pages/PathsPage';
+import { RadioPage } from '@/pages/RadioPage';
 import { ReadingRoomPage } from '@/pages/ReadingRoomPage';
 import { SavedPage } from '@/pages/SavedPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { TalkDetailPage } from '@/pages/TalkDetailPage';
+import { WisdomGraphPage } from '@/pages/WisdomGraphPage';
 import { WorkDetailPage } from '@/pages/WorkDetailPage';
 import { sattvaApi } from '@/lib/api';
 import { useSattvaStore } from '@/store/useSattvaStore';
@@ -71,6 +73,8 @@ export function App() {
             <Route path="/meditations" element={<MeditationsPage />} />
             <Route path="/paths" element={<PathsPage />} />
             <Route path="/journal" element={<JournalPage />} />
+            <Route path="/radio" element={<RadioPage />} />
+            <Route path="/wisdom-graph" element={<WisdomGraphPage />} />
             <Route path="/saved" element={<SavedPage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/settings" element={<SettingsPage />} />

@@ -32,8 +32,10 @@ export function PlayerBar() {
     setPlaybackRate,
     setPlayerExpanded,
     toggleSaveTalk,
+    addJournalEntry,
     closePlayer,
   } = useSattvaStore();
+  const [momentSavedToast, setMomentSavedToast] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [activeTab, setActiveTab] = useState<'transcript' | 'chapters'>('transcript');
@@ -192,6 +194,23 @@ export function PlayerBar() {
                   <RotateCw className="size-5" />
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  addJournalEntry({
+                    title: `Moment in ${activeTalk.title} (${formatTime(currentTimeSec)})`,
+                    body: `Bookmarked audio moment at ${formatTime(currentTimeSec)}.`,
+                    mood: 'Clarity',
+                    referenceLabel: `${activeTalk.title} · ${formatTime(currentTimeSec)}`,
+                  });
+                  setMomentSavedToast(true);
+                  setTimeout(() => setMomentSavedToast(false), 1800);
+                }}
+                className="mt-5 rounded-full border border-[var(--sattva-border-subtle)] px-4 py-1.5 text-xs font-medium text-azure-300 hover:border-azure-300"
+              >
+                {momentSavedToast ? '✓ Moment Saved to Journal' : 'Bookmark This Moment'}
+              </button>
             </div>
 
             {/* Right: Live Synced Transcript & Chapters */}

@@ -99,6 +99,18 @@ export function HomePage() {
         </div>
         <div className="flex items-center gap-2">
           <Link
+            to="/radio"
+            className="rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300"
+          >
+            Sattva Radio
+          </Link>
+          <Link
+            to="/wisdom-graph"
+            className="hidden rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300 md:inline-flex"
+          >
+            Wisdom Graph
+          </Link>
+          <Link
             to="/paths"
             className="rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-medium text-[var(--sattva-text-secondary)] transition hover:border-azure-300"
           >

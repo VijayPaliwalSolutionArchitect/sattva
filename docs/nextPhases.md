@@ -50,7 +50,7 @@
 
 ---
 
-## Phase 4 — Discovery, Live Radio & Sangha Circles (`IN PROGRESS / UP NEXT`)
+## Phase 4 — Discovery, Live Radio & Sangha Circles (`DONE`)
 - **Interactive Wisdom Graph ("Constellation of Themes") (`S-19`):** Visual force/node graph connecting all 40 themes to explore multi-theme intersections.
 - **Sattva Radio (`S-21`):** 24/7 continuous curated discourse + ambient streams (*Morning Awakening*, *Evening Silence*, *Hindi Darshan*).
 - **Sangha Circles:** Opt-in private 2–10 person listening circles for shared series study without public feeds or vanity metrics.
@@ -58,7 +58,7 @@
 
 ---
 
-## Phase 5 — Full Corpus Ingestion & Global Ecosystem (`PLANNED`)
+## Phase 5 — Full Corpus Ingestion & Global Ecosystem (`IN PROGRESS / UP NEXT`)
 - **5-Stage Ingestion Worker (`services/ingest`):** Redis-backed pipeline (`Acquire & -16 LUFS Normalize` → `Whisper ASR` → `300–500 Token Chunking` → `40-Theme Tagging` → `pgvector Embedding + License Gate`) scaling to 900+ launch talks and the full 5,000-talk archive.
 - **Mobile Parity & Native Polish (`apps/mobile`):** `expo-av` background playback + lock-screen bells, `expo-haptics` choreography, offline downloads manager (`S-22`), and **iOS WidgetKit / Android Glance** daily quote widgets.
 - **CarPlay / Android Auto & PWA:** Commute-friendly audio playback and installable offline Workbox PWA.
