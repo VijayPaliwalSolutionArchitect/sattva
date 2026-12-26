@@ -14,9 +14,20 @@ config.resolver.nodeModulesPaths = [
   path.resolve(monorepoRoot, 'node_modules'),
 ];
 
-// Resolve TypeScript ESM-style ".js" relative imports (e.g. "./tokens/colors.js" -> ".ts")
+const localSvgDir = path.resolve(projectRoot, 'node_modules/react-native-svg');
 const defaultResolveRequest = config.resolver.resolveRequest;
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // Always pin react-native-svg to apps/mobile's Expo SDK 52 version (15.8.0)
+  if (moduleName === 'react-native-svg' && fs.existsSync(localSvgDir)) {
+    const pkg = JSON.parse(fs.readFileSync(path.join(localSvgDir, 'package.json'), 'utf8'));
+    const entry = path.resolve(localSvgDir, pkg['react-native'] || pkg.main || 'src/index.ts');
+    if (fs.existsSync(entry)) {
+      return { filePath: entry, type: 'sourceFile' };
+    }
+  }
+
+  // Resolve TypeScript ESM-style ".js" relative imports (e.g. "./tokens/colors.js" -> ".ts")
   if (moduleName.startsWith('.') && moduleName.endsWith('.js')) {
     const originDir = path.dirname(context.originModulePath);
     const tsCandidate = path.resolve(originDir, moduleName.replace(/\.js$/, '.ts'));
@@ -28,6 +39,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       return { filePath: tsxCandidate, type: 'sourceFile' };
     }
   }
+
   if (defaultResolveRequest) {
     return defaultResolveRequest(context, moduleName, platform);
   }
