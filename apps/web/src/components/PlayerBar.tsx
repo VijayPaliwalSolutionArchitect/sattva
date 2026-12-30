@@ -42,16 +42,43 @@ export function PlayerBar() {
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !activeTalk) return;
-    audio.playbackRate = playbackRate;
-    if (isPlaying) {
-      audio.play().catch(() => {
-        // Browser autoplay policy fallback — keep visual timer active
-      });
-    } else {
-      audio.pause();
+    if (!activeTalk) {
+      window.speechSynthesis?.cancel();
+      return;
     }
-  }, [activeTalk, isPlaying, playbackRate]);
+
+    if (activeTalk.audio_url && audio) {
+      window.speechSynthesis?.cancel();
+      audio.playbackRate = playbackRate;
+      if (isPlaying) {
+        audio.play().catch(() => {
+          // Browser autoplay policy fallback — keep visual timer active
+        });
+      } else {
+        audio.pause();
+      }
+      return;
+    }
+
+    // Text-to-Speech synthesis when talk has no audio_url (e.g. text/book/doc ingestion)
+    if (!('speechSynthesis' in window)) return;
+    if (isPlaying) {
+      const spokenText =
+        activeSegments.map((s) => s.text).join(' ') || activeTalk.summary || activeTalk.title;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      utterance.lang = activeTalk.language || 'en';
+      utterance.rate = Math.min(2.0, Math.max(0.75, playbackRate));
+      utterance.onend = () => setIsPlaying(false);
+      utterance.onerror = () => setIsPlaying(false);
+      window.speechSynthesis.speak(utterance);
+    } else {
+      window.speechSynthesis.cancel();
+    }
+    return () => {
+      window.speechSynthesis?.cancel();
+    };
+  }, [activeTalk, activeSegments, isPlaying, playbackRate, setIsPlaying]);
 
   // Fallback timer tick when remote audio stream isn't loaded
   useEffect(() => {

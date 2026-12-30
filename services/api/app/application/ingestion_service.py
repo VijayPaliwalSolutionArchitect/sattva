@@ -570,6 +570,21 @@ async def ingest_remote_url(
 
     if mtype in {"youtube", "video"} or "youtube.com" in clean_url or "youtu.be" in clean_url:
         opts.video_url = clean_url
+        if "youtu" in clean_url and (not opts.talk_title.strip() or not opts.summary):
+            try:
+                async with httpx.AsyncClient(timeout=6.0) as client:
+                    oembed = await client.get(
+                        "https://www.youtube.com/oembed",
+                        params={"url": clean_url, "format": "json"},
+                    )
+                    if oembed.status_code == 200:
+                        meta = oembed.json()
+                        if not opts.talk_title.strip() and meta.get("title"):
+                            opts.talk_title = str(meta["title"])
+                        if not opts.summary and meta.get("author_name"):
+                            opts.summary = f"YouTube discourse by {meta['author_name']} ({clean_url})."
+            except Exception:
+                pass
         if transcript_override.strip():
             segs = _chunk_text_to_segments(transcript_override)
         else:
@@ -578,7 +593,7 @@ async def ingest_remote_url(
                     "start_ms": 0,
                     "end_ms": 120_000,
                     "text": opts.summary
-                    or f"Linked video discourse from {clean_url}. Attach or paste transcript anytime.",
+                    or f"Embedded YouTube/Video discourse: {opts.talk_title or clean_url}.",
                 }
             ]
         result = await _persist_prose_or_segments(db, segs, opts, clean_url)
