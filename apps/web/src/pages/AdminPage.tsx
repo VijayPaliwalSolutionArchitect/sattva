@@ -11,11 +11,14 @@ import {
   Layers,
   Link2,
   Lock,
+  Pencil,
+  Plus,
   RefreshCw,
   Server,
   Settings,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UploadCloud,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -36,6 +39,9 @@ interface AdminOverview {
     admin_email?: string;
     default_page_limit?: number;
     rate_limit_public_per_min?: number;
+    minio_configured?: boolean;
+    minio_endpoint?: string;
+    minio_bucket?: string;
   };
   counts: {
     works: number;
@@ -80,17 +86,37 @@ interface IngestionJob {
 }
 
 interface CorpusSnapshot {
-  works: Array<{ id: string; slug: string; title: string; kind: string; language: string }>;
-  talks: Array<{
+  works: Array<{
     id: string;
     slug: string;
     title: string;
+    subtitle?: string | null;
+    kind: 'series' | 'book' | 'qa_book';
     language: string;
+    year?: number | null;
+    description?: string | null;
+  }>;
+  talks: Array<{
+    id: string;
+    work_id?: string | null;
+    slug: string;
+    title: string;
+    language: string;
+    duration_sec?: number;
+    summary?: string | null;
     audio_url: string | null;
     video_url: string | null;
     transcript_status: string;
+    themes?: string[];
   }>;
-  quotes: Array<{ id: string; text: string; lang: string; themes: string[] }>;
+  quotes: Array<{
+    id: string;
+    quote_number?: number;
+    text: string;
+    language?: string;
+    themes: string[];
+    work_id?: string | null;
+  }>;
 }
 
 const ADMIN_TOKEN_KEY = 'sattva_admin_token';
@@ -150,9 +176,22 @@ export function AdminPage() {
   const [themesRaw, setThemesRaw] = useState('meditation, awareness, silence');
   const [summary, setSummary] = useState('');
   const [extractQuotes, setExtractQuotes] = useState(true);
+  const [storageTarget, setStorageTarget] = useState<'auto' | 'local'>('auto');
   const [ingesting, setIngesting] = useState(false);
   const [ingestResult, setIngestResult] = useState<IngestionJob | null>(null);
   const [ingestError, setIngestError] = useState<string | null>(null);
+
+  // Corpus CRUD state
+  const [crudEntity, setCrudEntity] = useState<'talks' | 'works' | 'quotes'>('talks');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [crudTitle, setCrudTitle] = useState('');
+  const [crudSummary, setCrudSummary] = useState('');
+  const [crudLanguage, setCrudLanguage] = useState('en');
+  const [crudAudioUrl, setCrudAudioUrl] = useState('');
+  const [crudVideoUrl, setCrudVideoUrl] = useState('');
+  const [crudThemes, setCrudThemes] = useState('awareness, meditation');
+  const [crudWorkKind, setCrudWorkKind] = useState<'series' | 'book' | 'qa_book'>('series');
+  const [crudStatusMsg, setCrudStatusMsg] = useState<string | null>(null);
 
   const loadAdminData = useCallback(async (token: string) => {
     const headers = { Authorization: `Bearer ${token}` };
@@ -233,6 +272,108 @@ export function AdminPage() {
     await loadAdminData(adminToken);
   };
 
+  const resetCrudForm = () => {
+    setEditingId(null);
+    setCrudTitle('');
+    setCrudSummary('');
+    setCrudLanguage('en');
+    setCrudAudioUrl('');
+    setCrudVideoUrl('');
+    setCrudThemes('awareness, meditation');
+    setCrudWorkKind('series');
+  };
+
+  const handleSaveCrud = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!adminToken || !crudTitle.trim()) return;
+    setCrudStatusMsg(null);
+    const themes = crudThemes
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    const endpoint =
+      crudEntity === 'talks'
+        ? editingId
+          ? `/api/v1/admin/talks/${editingId}`
+          : '/api/v1/admin/talks'
+        : crudEntity === 'works'
+          ? editingId
+            ? `/api/v1/admin/works/${editingId}`
+            : '/api/v1/admin/works'
+          : editingId
+            ? `/api/v1/admin/quotes/${editingId}`
+            : '/api/v1/admin/quotes';
+
+    const payload =
+      crudEntity === 'talks'
+        ? {
+            title: crudTitle.trim(),
+            language: crudLanguage,
+            summary: crudSummary.trim() || null,
+            audio_url: crudAudioUrl.trim() || null,
+            video_url: crudVideoUrl.trim() || null,
+            themes,
+          }
+        : crudEntity === 'works'
+          ? {
+              title: crudTitle.trim(),
+              kind: crudWorkKind,
+              language: crudLanguage,
+              description: crudSummary.trim() || null,
+            }
+          : {
+              text: crudTitle.trim(),
+              language: crudLanguage,
+              themes,
+              context: crudSummary.trim() || null,
+            };
+
+    const res = await fetch(`${webConfig.apiBaseUrl}${endpoint}`, {
+      method: editingId ? 'PATCH' : 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      setCrudStatusMsg(editingId ? 'Updated in Main DB.' : 'Added to Main DB & Search.');
+      resetCrudForm();
+      await loadAdminData(adminToken);
+    } else {
+      setCrudStatusMsg('Failed to save record.');
+    }
+  };
+
+  const handleDeleteCrud = async (entity: 'talks' | 'works' | 'quotes', id: string) => {
+    if (!adminToken) return;
+    const res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/${entity}/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    if (res.ok) {
+      setCrudStatusMsg('Deleted from Main DB.');
+      if (editingId === id) resetCrudForm();
+      await loadAdminData(adminToken);
+    }
+  };
+
+  const handleExpandSeed = async () => {
+    if (!adminToken) return;
+    const res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/seed/expand`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { works_added: number; talks_added: number };
+      setCrudStatusMsg(
+        `Seed expanded: +${data.works_added} works, +${data.talks_added} media talks.`
+      );
+      await loadAdminData(adminToken);
+    }
+  };
+
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragActive(false);
@@ -269,6 +410,7 @@ export function AdminPage() {
         form.append('themes', themesRaw);
         form.append('extract_quotes', String(extractQuotes));
         form.append('summary', summary);
+        form.append('storage_target', storageTarget);
 
         res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/file`, {
           method: 'POST',
@@ -824,16 +966,29 @@ export function AdminPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--sattva-text-secondary)]">
-                  <input
-                    type="checkbox"
-                    checked={extractQuotes}
-                    onChange={(e) => setExtractQuotes(e.target.checked)}
-                    className="size-4 rounded border-[var(--sattva-border-subtle)] accent-azure-500"
-                  />
-                  <Sparkles className="size-3.5 text-azure-300" />
-                  Auto-extract curated Quotes into Quote Archive
-                </label>
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--sattva-text-secondary)]">
+                    <input
+                      type="checkbox"
+                      checked={extractQuotes}
+                      onChange={(e) => setExtractQuotes(e.target.checked)}
+                      className="size-4 rounded border-[var(--sattva-border-subtle)] accent-azure-500"
+                    />
+                    <Sparkles className="size-3.5 text-azure-300" />
+                    Auto-extract Quotes
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--sattva-text-secondary)]">
+                    <span>Media Target:</span>
+                    <select
+                      value={storageTarget}
+                      onChange={(e) => setStorageTarget(e.target.value as 'auto' | 'local')}
+                      className="rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-2 py-1 text-xs focus:border-azure-500 focus:outline-none"
+                    >
+                      <option value="auto">Auto (MinIO S3 if set, else Local)</option>
+                      <option value="local">Local /uploads/media</option>
+                    </select>
+                  </label>
+                </div>
 
                 <button
                   type="submit"
@@ -927,57 +1082,313 @@ export function AdminPage() {
         </div>
       )}
 
-      {/* TAB 3: CORPUS & QUOTES SNAPSHOT */}
+      {/* TAB 3: CORPUS & QUOTES CRUD MANAGER */}
       {activeTab === 'corpus' && corpus && (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
           <SpotlightCard className="p-6">
-            <h2 className="sattva-eyebrow mb-4 text-azure-300">
-              Recent Talks &amp; Media ({corpus.talks.length})
-            </h2>
-            <div className="space-y-2.5">
-              {corpus.talks.map((t) => (
-                <Link
-                  key={t.id}
-                  to={`/talk/${t.id}`}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sattva-border-subtle)] p-3 text-xs transition hover:border-azure-300"
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="sattva-eyebrow text-azure-300">Main DB Content Manager</span>
+                <h2 className="mt-1 font-serif text-xl font-semibold">
+                  {editingId ? 'Edit Record' : 'Add / Edit / Delete Corpus & Media'}
+                </h2>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(['talks', 'works', 'quotes'] as const).map((ent) => (
+                  <button
+                    key={ent}
+                    type="button"
+                    onClick={() => {
+                      setCrudEntity(ent);
+                      resetCrudForm();
+                    }}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize transition ${
+                      crudEntity === ent
+                        ? 'bg-azure-500 text-white'
+                        : 'border border-[var(--sattva-border-subtle)] text-[var(--sattva-text-secondary)]'
+                    }`}
+                  >
+                    {ent}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleExpandSeed}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-azure-400/40 bg-azure-500/15 px-3.5 py-1.5 text-xs font-semibold text-azure-200 hover:bg-azure-500/25"
                 >
-                  <div>
-                    <p className="font-semibold">{t.title}</p>
-                    <p className="mt-0.5 text-[var(--sattva-text-muted)]">
-                      {t.language.toUpperCase()} · {t.transcript_status}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-azure-300">
-                    {t.audio_url && <Headphones className="size-3.5" />}
-                    {t.video_url && <Film className="size-3.5" />}
-                  </div>
-                </Link>
-              ))}
+                  <Sparkles className="size-3.5" />
+                  Expand Seed Media
+                </button>
+              </div>
             </div>
+
+            {crudStatusMsg && (
+              <div className="mt-4 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+                {crudStatusMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveCrud} className="mt-5 grid gap-4 md:grid-cols-2">
+              <label className="block text-xs font-medium text-[var(--sattva-text-secondary)] md:col-span-2">
+                {crudEntity === 'quotes' ? 'Quote Text' : 'Title'}
+                <input
+                  type="text"
+                  required
+                  value={crudTitle}
+                  onChange={(e) => setCrudTitle(e.target.value)}
+                  placeholder={
+                    crudEntity === 'quotes'
+                      ? 'Enter Osho quote text...'
+                      : 'Enter title (searchable immediately)...'
+                  }
+                  className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                />
+              </label>
+
+              <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                Language
+                <select
+                  value={crudLanguage}
+                  onChange={(e) => setCrudLanguage(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                >
+                  <option value="en">English (en)</option>
+                  <option value="hi">Hindi (hi)</option>
+                  <option value="es">Spanish (es)</option>
+                  <option value="fr">French (fr)</option>
+                  <option value="de">German (de)</option>
+                  <option value="ja">Japanese (ja)</option>
+                  <option value="pt">Portuguese (pt)</option>
+                </select>
+              </label>
+
+              {crudEntity === 'works' ? (
+                <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                  Work Kind
+                  <select
+                    value={crudWorkKind}
+                    onChange={(e) => setCrudWorkKind(e.target.value as typeof crudWorkKind)}
+                    className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                  >
+                    <option value="series">Series</option>
+                    <option value="book">Book</option>
+                    <option value="qa_book">Q&amp;A Volume</option>
+                  </select>
+                </label>
+              ) : (
+                <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                  Themes (comma-separated)
+                  <input
+                    type="text"
+                    value={crudThemes}
+                    onChange={(e) => setCrudThemes(e.target.value)}
+                    className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                  />
+                </label>
+              )}
+
+              {crudEntity === 'talks' && (
+                <>
+                  <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                    Audio Stream URL (MP3 / MinIO / Local)
+                    <input
+                      type="text"
+                      value={crudAudioUrl}
+                      onChange={(e) => setCrudAudioUrl(e.target.value)}
+                      placeholder="https://... or /uploads/media/..."
+                      className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
+                    Video / Short URL (MP4 / YouTube)
+                    <input
+                      type="text"
+                      value={crudVideoUrl}
+                      onChange={(e) => setCrudVideoUrl(e.target.value)}
+                      placeholder="https://... or /uploads/media/..."
+                      className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                    />
+                  </label>
+                </>
+              )}
+
+              <label className="block text-xs font-medium text-[var(--sattva-text-secondary)] md:col-span-2">
+                {crudEntity === 'quotes' ? 'Context Note' : 'Summary / Description'}
+                <input
+                  type="text"
+                  value={crudSummary}
+                  onChange={(e) => setCrudSummary(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
+                />
+              </label>
+
+              <div className="flex flex-wrap gap-2 md:col-span-2">
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-azure-500 px-5 py-2 text-xs font-semibold text-white"
+                >
+                  <Plus className="size-3.5" />
+                  {editingId ? 'Save Changes' : `Add ${crudEntity.slice(0, -1)}`}
+                </button>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={resetCrudForm}
+                    className="rounded-full border border-[var(--sattva-border-subtle)] px-4 py-2 text-xs font-semibold"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+            </form>
           </SpotlightCard>
 
-          <SpotlightCard className="p-6">
-            <h2 className="sattva-eyebrow mb-4 text-azure-300">
-              Works &amp; Volumes ({corpus.works.length})
-            </h2>
-            <div className="space-y-2.5">
-              {corpus.works.map((w) => (
-                <Link
-                  key={w.id}
-                  to={`/work/${w.slug}`}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--sattva-border-subtle)] p-3 text-xs transition hover:border-azure-300"
-                >
-                  <div>
-                    <p className="font-semibold">{w.title}</p>
-                    <p className="mt-0.5 text-[var(--sattva-text-muted)]">
-                      {w.kind} · {w.language.toUpperCase()}
-                    </p>
+          <div className="grid gap-6 lg:grid-cols-3">
+            {/* Talks List */}
+            <SpotlightCard className="p-6">
+              <h2 className="sattva-eyebrow mb-4 text-azure-300">
+                Talks &amp; Media ({corpus.talks.length})
+              </h2>
+              <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+                {corpus.talks.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-start justify-between gap-2 rounded-xl border border-[var(--sattva-border-subtle)] p-3 text-xs"
+                  >
+                    <Link to={`/talk/${t.id}`} className="min-w-0 flex-1 hover:text-azure-300">
+                      <p className="truncate font-semibold">{t.title}</p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-[var(--sattva-text-muted)]">
+                        <span>{t.language.toUpperCase()}</span>
+                        {t.audio_url && <Headphones className="size-3 text-azure-300" />}
+                        {t.video_url && <Film className="size-3 text-azure-300" />}
+                      </p>
+                    </Link>
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Edit ${t.title}`}
+                        onClick={() => {
+                          setCrudEntity('talks');
+                          setEditingId(t.id);
+                          setCrudTitle(t.title);
+                          setCrudLanguage(t.language);
+                          setCrudSummary(t.summary || '');
+                          setCrudAudioUrl(t.audio_url || '');
+                          setCrudVideoUrl(t.video_url || '');
+                          setCrudThemes((t.themes || []).join(', '));
+                        }}
+                        className="rounded-lg p-1.5 text-[var(--sattva-text-muted)] hover:bg-azure-500/15 hover:text-azure-300"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${t.title}`}
+                        onClick={() => handleDeleteCrud('talks', t.id)}
+                        className="rounded-lg p-1.5 text-[var(--sattva-text-muted)] hover:bg-red-500/15 hover:text-red-300"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <span className="font-mono text-[10px] text-azure-300">{w.slug}</span>
-                </Link>
-              ))}
-            </div>
-          </SpotlightCard>
+                ))}
+              </div>
+            </SpotlightCard>
+
+            {/* Works List */}
+            <SpotlightCard className="p-6">
+              <h2 className="sattva-eyebrow mb-4 text-azure-300">
+                Works &amp; Books ({corpus.works.length})
+              </h2>
+              <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+                {corpus.works.map((w) => (
+                  <div
+                    key={w.id}
+                    className="flex items-start justify-between gap-2 rounded-xl border border-[var(--sattva-border-subtle)] p-3 text-xs"
+                  >
+                    <Link to={`/work/${w.slug}`} className="min-w-0 flex-1 hover:text-azure-300">
+                      <p className="truncate font-semibold">{w.title}</p>
+                      <p className="mt-0.5 text-[var(--sattva-text-muted)]">
+                        {w.kind} · {w.language.toUpperCase()}
+                      </p>
+                    </Link>
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Edit ${w.title}`}
+                        onClick={() => {
+                          setCrudEntity('works');
+                          setEditingId(w.id);
+                          setCrudTitle(w.title);
+                          setCrudLanguage(w.language);
+                          setCrudWorkKind(w.kind);
+                          setCrudSummary(w.description || '');
+                        }}
+                        className="rounded-lg p-1.5 text-[var(--sattva-text-muted)] hover:bg-azure-500/15 hover:text-azure-300"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${w.title}`}
+                        onClick={() => handleDeleteCrud('works', w.id)}
+                        className="rounded-lg p-1.5 text-[var(--sattva-text-muted)] hover:bg-red-500/15 hover:text-red-300"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SpotlightCard>
+
+            {/* Quotes List */}
+            <SpotlightCard className="p-6">
+              <h2 className="sattva-eyebrow mb-4 text-azure-300">
+                Quotes ({corpus.quotes.length})
+              </h2>
+              <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+                {corpus.quotes.map((q) => (
+                  <div
+                    key={q.id}
+                    className="flex items-start justify-between gap-2 rounded-xl border border-[var(--sattva-border-subtle)] p-3 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="line-clamp-2 italic">“{q.text}”</p>
+                      <p className="mt-0.5 text-[var(--sattva-text-muted)]">
+                        #{q.quote_number ?? '—'} · {(q.language || 'en').toUpperCase()}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        aria-label="Edit quote"
+                        onClick={() => {
+                          setCrudEntity('quotes');
+                          setEditingId(q.id);
+                          setCrudTitle(q.text);
+                          setCrudLanguage(q.language || 'en');
+                          setCrudThemes((q.themes || []).join(', '));
+                          setCrudSummary('');
+                        }}
+                        className="rounded-lg p-1.5 text-[var(--sattva-text-muted)] hover:bg-azure-500/15 hover:text-azure-300"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Delete quote"
+                        onClick={() => handleDeleteCrud('quotes', q.id)}
+                        className="rounded-lg p-1.5 text-[var(--sattva-text-muted)] hover:bg-red-500/15 hover:text-red-300"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SpotlightCard>
+          </div>
         </div>
       )}
 
@@ -1085,6 +1496,13 @@ export function AdminPage() {
               <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
                 <dt className="text-[var(--sattva-text-muted)]">Media Upload Mount</dt>
                 <dd className="font-mono">/uploads/media</dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">MinIO / S3 Storage</dt>
+                <dd className="font-mono">
+                  {overview.infrastructure.minio_endpoint || 'Local fallback'} (
+                  {overview.infrastructure.minio_bucket || 'sattva-media'})
+                </dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-[var(--sattva-text-muted)]">API Endpoint</dt>

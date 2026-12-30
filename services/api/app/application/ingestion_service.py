@@ -30,7 +30,9 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import SattvaSettings, get_settings
 from app.infrastructure.db.models import Quote, Segment, Talk, Work
+from app.infrastructure.storage.media_store import store_media_object
 
 UPLOAD_MEDIA_DIR = Path(__file__).resolve().parents[2] / "uploads" / "media"
 UPLOAD_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
@@ -270,10 +272,10 @@ async def _persist_structured_json(
             if q_text:
                 q = Quote(
                     text=q_text,
-                    lang=str(item.get("lang") or opts.language or "en"),
+                    language=str(item.get("language") or item.get("lang") or opts.language or "en"),
                     work_id=work.id,
                     themes=item.get("themes") or opts.themes or ["awareness"],
-                    featured=bool(item.get("featured", False)),
+                    verified=True,
                 )
                 db.add(q)
                 quotes_created += 1
@@ -332,9 +334,10 @@ async def _persist_structured_json(
                 db.add(
                     Quote(
                         text=q_text,
-                        lang=talk.language,
+                        language=talk.language,
                         work_id=work.id,
                         themes=talk.themes,
+                        verified=True,
                     )
                 )
                 quotes_created += 1
@@ -394,9 +397,10 @@ async def _persist_prose_or_segments(
             db.add(
                 Quote(
                     text=q_text,
-                    lang=talk.language,
+                    language=talk.language,
                     work_id=work.id,
                     themes=talk.themes,
+                    verified=True,
                 )
             )
             quotes_created += 1
@@ -484,6 +488,8 @@ async def ingest_uploaded_file(
     filename: str,
     raw_bytes: bytes,
     opts: IngestOptions,
+    settings: SattvaSettings | None = None,
+    storage_target: str = "auto",
 ) -> dict[str, Any]:
     ext = Path(filename).suffix.lower()
     stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip()
@@ -492,9 +498,15 @@ async def ingest_uploaded_file(
 
     if ext in AUDIO_EXTENSIONS or ext in VIDEO_EXTENSIONS:
         safe_name = f"{uuid.uuid4().hex[:8]}_{Path(filename).name}"
-        dest = UPLOAD_MEDIA_DIR / safe_name
-        dest.write_bytes(raw_bytes)
-        media_url = f"/uploads/media/{safe_name}"
+        cfg = settings or get_settings()
+        stored = await store_media_object(
+            safe_name,
+            raw_bytes,
+            "audio/mpeg" if ext in AUDIO_EXTENSIONS else "video/mp4",
+            cfg,
+            prefer_minio=(storage_target != "local"),
+        )
+        media_url = stored["url"]
         if ext in AUDIO_EXTENSIONS:
             opts.audio_url = media_url
             fmt_id = "audio"
@@ -506,11 +518,11 @@ async def ingest_uploaded_file(
                 "start_ms": 0,
                 "end_ms": 60_000,
                 "text": opts.summary
-                or f"Media file '{filename}' uploaded ({len(raw_bytes) // 1024} KB). Ready for playback and transcript attachment.",
+                or f"Media file '{filename}' uploaded ({len(raw_bytes) // 1024} KB) to {stored['backend']}. Ready for playback and search.",
             }
         ]
         result = await _persist_prose_or_segments(db, placeholder_seg, opts, filename)
-        return _record_job("file", fmt_id, filename, result, note=f"Saved media to {media_url}")
+        return _record_job("file", fmt_id, filename, result, note=f"Stored ({stored['backend']}): {media_url}")
 
     if ext == ".docx":
         text = _extract_docx_text(raw_bytes)

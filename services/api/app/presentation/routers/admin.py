@@ -99,6 +99,9 @@ async def admin_overview(
             "admin_email": settings.admin_email,
             "default_page_limit": settings.default_page_limit,
             "rate_limit_public_per_min": settings.rate_limit_public_per_min,
+            "minio_configured": bool(settings.minio_endpoint.strip()),
+            "minio_endpoint": settings.minio_endpoint or "Local /uploads/media (MinIO optional)",
+            "minio_bucket": settings.minio_bucket,
         },
         "counts": {
             "works": works_count,
@@ -232,8 +235,10 @@ async def admin_ingest_file(
     themes: str = Form(""),
     extract_quotes: bool = Form(True),
     summary: str = Form(""),
+    storage_target: str = Form("auto"),
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
+    settings: SattvaSettings = Depends(get_settings),
 ) -> dict:
     _require_admin(user_id)
     raw = await file.read()
@@ -256,7 +261,14 @@ async def admin_ingest_file(
         summary=summary or None,
     )
     try:
-        return await ingest_uploaded_file(db, file.filename or "upload.txt", raw, opts)
+        return await ingest_uploaded_file(
+            db,
+            file.filename or "upload.txt",
+            raw,
+            opts,
+            settings=settings,
+            storage_target=storage_target,
+        )
     except Exception as exc:
         raise SattvaAppError(
             status_code=422,
@@ -272,31 +284,279 @@ async def admin_corpus_snapshot(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_admin(user_id)
-    works = (await db.scalars(select(Work).order_by(Work.title).limit(30))).all()
-    talks = (await db.scalars(select(Talk).order_by(Talk.id.desc()).limit(30))).all()
-    quotes = (await db.scalars(select(Quote).order_by(Quote.id.desc()).limit(25))).all()
+    works = (await db.scalars(select(Work).order_by(Work.title).limit(50))).all()
+    talks = (await db.scalars(select(Talk).order_by(Talk.id.desc()).limit(50))).all()
+    quotes = (await db.scalars(select(Quote).order_by(Quote.quote_number.desc()).limit(50))).all()
     return {
         "works": [
-            {"id": w.id, "slug": w.slug, "title": w.title, "kind": w.kind, "language": w.language}
+            {
+                "id": w.id,
+                "slug": w.slug,
+                "title": w.title,
+                "subtitle": w.subtitle,
+                "kind": w.kind,
+                "language": w.language,
+                "year": w.year,
+                "description": w.description,
+            }
             for w in works
         ],
         "talks": [
             {
                 "id": t.id,
+                "work_id": t.work_id,
                 "slug": t.slug,
                 "title": t.title,
                 "language": t.language,
+                "duration_sec": t.duration_sec,
+                "summary": t.summary,
                 "audio_url": t.audio_url,
                 "video_url": t.video_url,
                 "transcript_status": t.transcript_status,
+                "themes": t.themes,
             }
             for t in talks
         ],
         "quotes": [
-            {"id": q.id, "text": q.text, "lang": q.lang, "themes": q.themes}
+            {
+                "id": q.id,
+                "quote_number": q.quote_number,
+                "text": q.text,
+                "language": q.language,
+                "themes": q.themes,
+                "work_id": q.work_id,
+                "verified": q.verified,
+            }
             for q in quotes
         ],
     }
+
+
+class WorkMutationDTO(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    subtitle: str | None = None
+    kind: Literal["series", "book", "qa_book"] = "series"
+    language: str = "en"
+    year: int | None = None
+    description: str | None = None
+
+
+class TalkMutationDTO(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    work_id: str | None = None
+    language: str = "en"
+    duration_sec: int = 1800
+    summary: str | None = None
+    audio_url: str | None = None
+    video_url: str | None = None
+    themes: list[str] = Field(default_factory=list)
+    transcript_status: str = "verified"
+
+
+class QuoteMutationDTO(BaseModel):
+    text: str = Field(min_length=3)
+    language: str = "en"
+    work_id: str | None = None
+    themes: list[str] = Field(default_factory=list)
+    context: str | None = None
+
+
+@router.post("/works")
+async def create_work_admin(
+    body: WorkMutationDTO,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_admin(user_id)
+    import re
+    import uuid
+
+    slug = re.sub(r"[^a-z0-9]+", "-", body.title.lower()).strip("-")[:120] + f"-{uuid.uuid4().hex[:5]}"
+    work = Work(
+        slug=slug,
+        title=body.title.strip(),
+        subtitle=body.subtitle,
+        kind=body.kind,
+        language=body.language,
+        year=body.year,
+        description=body.description,
+    )
+    db.add(work)
+    await db.commit()
+    return {"id": work.id, "slug": work.slug, "title": work.title}
+
+
+@router.patch("/works/{work_id}")
+async def update_work_admin(
+    work_id: str,
+    body: WorkMutationDTO,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_admin(user_id)
+    work = await db.get(Work, work_id)
+    if not work:
+        raise NotFoundError("Work", work_id)
+    work.title = body.title.strip()
+    work.subtitle = body.subtitle
+    work.kind = body.kind
+    work.language = body.language
+    work.year = body.year
+    work.description = body.description
+    await db.commit()
+    return {"id": work.id, "title": work.title}
+
+
+@router.delete("/works/{work_id}")
+async def delete_work_admin(
+    work_id: str,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    _require_admin(user_id)
+    work = await db.get(Work, work_id)
+    if not work:
+        raise NotFoundError("Work", work_id)
+    await db.delete(work)
+    await db.commit()
+    return {"deleted": work_id}
+
+
+@router.post("/talks")
+async def create_talk_admin(
+    body: TalkMutationDTO,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_admin(user_id)
+    import re
+    import uuid
+
+    slug = re.sub(r"[^a-z0-9]+", "-", body.title.lower()).strip("-")[:120] + f"-{uuid.uuid4().hex[:5]}"
+    talk = Talk(
+        slug=slug,
+        work_id=body.work_id or None,
+        title=body.title.strip(),
+        language=body.language,
+        duration_sec=max(30, body.duration_sec),
+        summary=body.summary,
+        audio_url=body.audio_url or None,
+        video_url=body.video_url or None,
+        themes=body.themes or ["awareness"],
+        transcript_status=body.transcript_status,
+    )
+    db.add(talk)
+    await db.commit()
+    return {"id": talk.id, "slug": talk.slug, "title": talk.title}
+
+
+@router.patch("/talks/{talk_id}")
+async def update_talk_admin(
+    talk_id: str,
+    body: TalkMutationDTO,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_admin(user_id)
+    talk = await db.get(Talk, talk_id)
+    if not talk:
+        raise NotFoundError("Talk", talk_id)
+    talk.title = body.title.strip()
+    if body.work_id is not None:
+        talk.work_id = body.work_id or None
+    talk.language = body.language
+    talk.duration_sec = max(30, body.duration_sec)
+    talk.summary = body.summary
+    talk.audio_url = body.audio_url or None
+    talk.video_url = body.video_url or None
+    talk.themes = body.themes
+    talk.transcript_status = body.transcript_status
+    await db.commit()
+    return {"id": talk.id, "title": talk.title}
+
+
+@router.delete("/talks/{talk_id}")
+async def delete_talk_admin(
+    talk_id: str,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    _require_admin(user_id)
+    talk = await db.get(Talk, talk_id)
+    if not talk:
+        raise NotFoundError("Talk", talk_id)
+    await db.delete(talk)
+    await db.commit()
+    return {"deleted": talk_id}
+
+
+@router.post("/quotes")
+async def create_quote_admin(
+    body: QuoteMutationDTO,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_admin(user_id)
+    max_num = await db.scalar(select(func.max(Quote.quote_number))) or 350
+    quote = Quote(
+        quote_number=int(max_num) + 1,
+        text=body.text.strip(),
+        language=body.language,
+        work_id=body.work_id or None,
+        themes=body.themes or ["awareness"],
+        context=body.context,
+        verified=True,
+    )
+    db.add(quote)
+    await db.commit()
+    return {"id": quote.id, "quote_number": quote.quote_number}
+
+
+@router.patch("/quotes/{quote_id}")
+async def update_quote_admin(
+    quote_id: str,
+    body: QuoteMutationDTO,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_admin(user_id)
+    quote = await db.get(Quote, quote_id)
+    if not quote:
+        raise NotFoundError("Quote", quote_id)
+    quote.text = body.text.strip()
+    quote.language = body.language
+    if body.work_id is not None:
+        quote.work_id = body.work_id or None
+    quote.themes = body.themes
+    quote.context = body.context
+    await db.commit()
+    return {"id": quote.id}
+
+
+@router.delete("/quotes/{quote_id}")
+async def delete_quote_admin(
+    quote_id: str,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    _require_admin(user_id)
+    quote = await db.get(Quote, quote_id)
+    if not quote:
+        raise NotFoundError("Quote", quote_id)
+    await db.delete(quote)
+    await db.commit()
+    return {"deleted": quote_id}
+
+
+@router.post("/seed/expand")
+async def expand_seed_admin(
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    _require_admin(user_id)
+    from app.infrastructure.db.seed import ensure_expanded_media_seed
+
+    return await ensure_expanded_media_seed(db)
 
 
 @router.patch("/reports/{report_id}")

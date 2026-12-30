@@ -71,6 +71,13 @@ class SattvaSettings(BaseSettings):
     enable_video_playback: bool = True
     auto_seed_dev_data: bool = True
 
+    # Object Storage (MinIO / S3-compatible with local /uploads fallback)
+    minio_endpoint: str = ""
+    minio_access_key: str = "minioadmin"
+    minio_secret_key: str = "minioadmin"
+    minio_bucket: str = "sattva-media"
+    minio_secure: bool = False
+
     # Admin Portal Credentials (override in production .env!)
     admin_email: str = "admin@sattva.app"
     admin_password: str = "SattvaAdmin@2026"

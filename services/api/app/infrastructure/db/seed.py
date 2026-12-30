@@ -16,10 +16,169 @@ from app.infrastructure.db.models import Quote, Segment, Source, Talk, Work
 from app.infrastructure.db.session import get_engine, get_session_factory
 
 
+async def ensure_expanded_media_seed(session: AsyncSession) -> dict[str, int]:
+    """Idempotently add rich multi-format Works, Talks (audio/video/shorts), and Segments."""
+    extra_works = [
+        Work(
+            id="work-book-of-secrets",
+            slug="the-book-of-secrets",
+            title="The Book of Secrets",
+            subtitle="112 Meditations of Vigyan Bhairav Tantra",
+            kind="book",
+            language="en",
+            year=1972,
+            description=(
+                "112 ancient meditation techniques explained with modern psychological clarity — "
+                "from breath awareness to witnessing the gap between two thoughts."
+            ),
+            central_idea_title="The gap between two thoughts is the door",
+            central_idea_body="Watch the space where one breath ends and the next has not yet begun.",
+            source_id="src-oshoworld-01",
+            license_note="OSHO · The Book of Secrets (1972)",
+        ),
+        Work(
+            id="work-courage",
+            slug="courage-joy-of-living-dangerously",
+            title="Courage: The Joy of Living Dangerously",
+            subtitle="Stepping out of comfort into aliveness",
+            kind="book",
+            language="en",
+            year=1999,
+            description="Practical wisdom on transforming fear into curiosity and living with total trust.",
+            central_idea_title="Insecurity is the price of aliveness",
+            central_idea_body="Courage is not fearlessness; it is moving ahead even when knees tremble.",
+            source_id="src-oshoworld-01",
+            license_note="OSHO · Courage (1999)",
+        ),
+        Work(
+            id="work-creativity",
+            slug="creativity-forces-within",
+            title="Creativity: Unleashing the Forces Within",
+            subtitle="Rebellion, playfulness, and ordinary genius",
+            kind="qa_book",
+            language="en",
+            year=1999,
+            description="Q&A discourses on dropping imitation and bringing meditative freshness into art and work.",
+            central_idea_title="Creativity is the greatest rebellion",
+            central_idea_body="Whatever you do with love and total presence becomes creative prayer.",
+            source_id="src-oshoworld-01",
+            license_note="OSHO · Creativity (1999)",
+        ),
+    ]
+
+    works_added = 0
+    for w in extra_works:
+        if await session.get(Work, w.id) is None:
+            session.add(w)
+            works_added += 1
+    await session.flush()
+
+    extra_talks = [
+        Talk(
+            id="talk-gap-between-thoughts",
+            work_id="work-book-of-secrets",
+            slug="the-gap-between-two-thoughts",
+            title="The Gap Between Two Thoughts",
+            recorded_on=date(1972, 10, 14),
+            language="en",
+            duration_sec=2880,
+            summary="Discovering the silent interval between inhalation and exhalation, and between two thoughts.",
+            central_idea_title="In the gap, you are pure consciousness",
+            central_idea_body="One thought passes, another has not arrived — in that interval lies the eternal.",
+            audio_url="https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3",
+            video_url="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+            chapters=[
+                {"order": 1, "title": "Watching the Breath", "start_ms": 0, "duration_sec": 720},
+                {"order": 2, "title": "The Silent Interval", "start_ms": 720000, "duration_sec": 1080},
+            ],
+            themes=["meditation", "mindfulness", "silence", "awareness"],
+        ),
+        Talk(
+            id="talk-living-dangerously",
+            work_id="work-courage",
+            slug="the-joy-of-living-dangerously",
+            title="The Joy of Living Dangerously",
+            recorded_on=date(1985, 6, 9),
+            language="en",
+            duration_sec=2340,
+            summary="Why security kills growth and how embracing the unknown awakens real intelligence.",
+            central_idea_title="Never choose the safe path out of fear",
+            central_idea_body="Risk is the only way consciousness expands.",
+            audio_url="https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3",
+            video_url="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+            chapters=[
+                {"order": 1, "title": "Comfort vs Aliveness", "start_ms": 0, "duration_sec": 900},
+                {"order": 2, "title": "Trusting the Unknown", "start_ms": 900000, "duration_sec": 1440},
+            ],
+            themes=["courage", "fear", "freedom", "trust"],
+        ),
+        Talk(
+            id="talk-short-silence-morning",
+            work_id="work-art-of-living",
+            slug="short-morning-witnessing",
+            title="Short: Morning Witnessing (3-Min Contemplation)",
+            recorded_on=date(1982, 1, 18),
+            language="en",
+            duration_sec=180,
+            summary="A concise 3-minute short talk on waking up into silence before checking the world.",
+            central_idea_title="Greet the morning without hurry",
+            central_idea_body="Before words begin, sit for three minutes just listening to existence.",
+            audio_url="https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3",
+            video_url="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4",
+            chapters=[
+                {"order": 1, "title": "Three Minutes of Silence", "start_ms": 0, "duration_sec": 180},
+            ],
+            themes=["silence", "presence", "meditation"],
+        ),
+        Talk(
+            id="talk-rebellion-creativity",
+            work_id="work-creativity",
+            slug="creativity-as-rebellion",
+            title="Creativity as Spiritual Rebellion",
+            recorded_on=date(1987, 3, 22),
+            language="en",
+            duration_sec=2400,
+            summary="How playfulness and non-imitation turn ordinary work into meditation.",
+            central_idea_title="Playfulness is sacred",
+            central_idea_body="Do not imitate anyone; existence never repeats itself.",
+            audio_url="https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3",
+            chapters=[
+                {"order": 1, "title": "Dropping Imitation", "start_ms": 0, "duration_sec": 1200},
+                {"order": 2, "title": "Work as Prayer", "start_ms": 1200000, "duration_sec": 1200},
+            ],
+            themes=["creativity", "joy", "freedom", "wisdom"],
+        ),
+    ]
+
+    talks_added = 0
+    segments_added = 0
+    for t in extra_talks:
+        if await session.get(Talk, t.id) is None:
+            session.add(t)
+            await session.flush()
+            talks_added += 1
+            session.add(
+                Segment(
+                    id=f"seg-{t.id}-0",
+                    talk_id=t.id,
+                    idx=0,
+                    start_ms=0,
+                    end_ms=120000,
+                    text=f"{t.summary} {t.central_idea_body}",
+                    lang=t.language,
+                )
+            )
+            segments_added += 1
+
+    await session.commit()
+    return {"works_added": works_added, "talks_added": talks_added, "segments_added": segments_added}
+
+
 async def seed_corpus(session: AsyncSession) -> None:
-    """Seed the database if no works exist yet."""
+    """Seed the database if no works exist yet, and ensure expanded media works/talks exist."""
     existing = await session.scalar(select(Work.id).limit(1))
     if existing is not None:
+        await ensure_expanded_media_seed(session)
         return
 
     source = Source(
@@ -479,6 +638,7 @@ async def seed_corpus(session: AsyncSession) -> None:
 
     session.add_all(quotes_data)
     await session.commit()
+    await ensure_expanded_media_seed(session)
 
 
 async def main() -> None:
