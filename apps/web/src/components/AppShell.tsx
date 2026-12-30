@@ -201,13 +201,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {theme === 'dark' ? (
                 <>
-                  <Droplet className="size-3.5 text-azure-300" />
-                  <span className="hidden sm:inline">Azure</span>
+                  <Flame className="size-3.5 text-azure-300" />
+                  <span className="hidden sm:inline">Amber</span>
                 </>
               ) : (
                 <>
-                  <Flame className="size-3.5 text-azure-300" />
-                  <span className="hidden sm:inline">Amber</span>
+                  <Droplet className="size-3.5 text-azure-300" />
+                  <span className="hidden sm:inline">Azure</span>
                 </>
               )}
             </button>

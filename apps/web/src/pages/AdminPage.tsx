@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type DragEvent, type FormEvent } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   CheckCircle2,
   Database,
   FileCode2,
@@ -234,16 +236,25 @@ export function AdminPage() {
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setError('Identity Required — Enter a valid administrator email (e.g. admin@sattva.app).');
+      return;
+    }
+    if (!password.trim()) {
+      setError('Passphrase Required — Enter your Admin Console passphrase to unlock operations.');
+      return;
+    }
+    setLoading(true);
     try {
       const res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: trimmedEmail, password }),
       });
       if (!res.ok) {
-        setError('Invalid administrator credentials.');
+        setError('Access Denied — Administrator credentials did not match.');
         return;
       }
       const data = (await res.json()) as { access_token: string };
@@ -251,7 +262,7 @@ export function AdminPage() {
       setAdminToken(data.access_token);
       await loadAdminData(data.access_token);
     } catch {
-      setError('Could not reach Core API on port 8000.');
+      setError('Uplink Offline — Core API on port 8000 is unreachable.');
     } finally {
       setLoading(false);
     }
@@ -501,16 +512,28 @@ export function AdminPage() {
             Sign in to access System Telemetry, Universal Content Ingestion, and Admin Settings.
           </p>
 
-          {error && (
-            <div
-              role="alert"
-              className="mt-4 rounded-xl border border-red-400/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200"
-            >
-              {error}
-            </div>
-          )}
+          <AnimatePresence>
+            {error && (
+              <motion.div
+                role="alert"
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={{ duration: 0.2 }}
+                className="mt-4 flex items-start gap-2.5 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-rose-500/10 to-transparent px-4 py-3 text-xs text-amber-100 shadow-lg shadow-amber-500/10 backdrop-blur-md"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
+                <div>
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">
+                    Security Gate
+                  </p>
+                  <p className="mt-0.5 leading-relaxed">{error}</p>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          <form onSubmit={handleLogin} className="mt-6 space-y-4">
+          <form noValidate onSubmit={handleLogin} className="mt-6 space-y-4">
             <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
               Admin Email
               <input
@@ -769,7 +792,7 @@ export function AdminPage() {
               </button>
             </div>
 
-            <form onSubmit={handleIngestSubmit} className="mt-6 space-y-5">
+            <form noValidate onSubmit={handleIngestSubmit} className="mt-6 space-y-5">
               {/* Input Source Area */}
               {ingestMode === 'file' && (
                 <div
@@ -1128,7 +1151,7 @@ export function AdminPage() {
               </div>
             )}
 
-            <form onSubmit={handleSaveCrud} className="mt-5 grid gap-4 md:grid-cols-2">
+            <form noValidate onSubmit={handleSaveCrud} className="mt-5 grid gap-4 md:grid-cols-2">
               <label className="block text-xs font-medium text-[var(--sattva-text-secondary)] md:col-span-2">
                 {crudEntity === 'quotes' ? 'Quote Text' : 'Title'}
                 <input
