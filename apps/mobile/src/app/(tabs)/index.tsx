@@ -5,14 +5,14 @@ import {
   Bookmark,
   BookOpen,
   Compass,
+  Droplet,
   Flame,
   Headphones,
+  Layers,
   Menu,
-  Moon,
   Radio,
   Share2,
   Sparkles,
-  Sun,
   X,
 } from 'lucide-react-native';
 import { Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
@@ -83,12 +83,18 @@ export default function HomeScreen() {
           <View style={styles.headerActions}>
             <Pressable
               onPress={toggleTheme}
-              style={[styles.iconBtn, { backgroundColor: c.bgSurface, borderColor: c.borderSubtle }]}
+              style={[styles.themePill, { backgroundColor: c.bgSurface, borderColor: c.borderSubtle }]}
             >
               {themeMode === 'dark' ? (
-                <Sun color={c.accentLight} size={18} />
+                <>
+                  <Flame color={c.accentLight} size={15} />
+                  <Text style={{ color: c.textPrimary, fontSize: 12, fontWeight: '600' }}>Amber</Text>
+                </>
               ) : (
-                <Moon color={c.accentPrimary} size={18} />
+                <>
+                  <Droplet color={c.accentLight} size={15} />
+                  <Text style={{ color: c.textPrimary, fontSize: 12, fontWeight: '600' }}>Azure</Text>
+                </>
               )}
             </Pressable>
             <Pressable
@@ -285,26 +291,28 @@ export default function HomeScreen() {
               </Pressable>
             </View>
             {[
-              { label: 'Home Sanctuary', action: () => setMenuOpen(false) },
-              { label: 'Quote Archive (100+ Quotes & 40 Themes)', action: () => { setMenuOpen(false); router.push('/(tabs)/archive'); } },
-              { label: 'Corpus, Books & Video Shorts', action: () => { setMenuOpen(false); router.push('/(tabs)/corpus'); } },
-              { label: 'Ask Sattva AI Companion', action: () => { setMenuOpen(false); router.push('/(tabs)/ask'); } },
-              { label: 'Meditations (OSHO Dynamic & Vipassana)', action: () => { setMenuOpen(false); setMeditateOpen(true); } },
-              { label: 'Sattva Radio (3 Live Channels)', action: () => { setMenuOpen(false); setRadioOpen(true); } },
-              { label: 'Saved Collection & Contemplation Journal', action: () => { setMenuOpen(false); router.push('/(tabs)/saved'); } },
-              {
-                label: `Switch Theme (${themeMode === 'dark' ? 'Azure Dark → Amber Light' : 'Amber Light → Azure Dark'})`,
-                action: () => toggleTheme(),
-              },
-            ].map((item) => (
-              <Pressable
-                key={item.label}
-                onPress={item.action}
-                style={[styles.drawerItem, { borderColor: c.borderSubtle, backgroundColor: c.bgSurface }]}
-              >
-                <Text style={{ color: c.textPrimary, fontSize: 14, fontWeight: '600' }}>{item.label}</Text>
-              </Pressable>
-            ))}
+              { title: 'Quote Archive', sub: '100+ quotes across 40 themes', icon: Layers, action: () => { setMenuOpen(false); router.push('/(tabs)/archive'); } },
+              { title: 'Corpus & Video Shorts', sub: 'Books, talks & chapters', icon: BookOpen, action: () => { setMenuOpen(false); router.push('/(tabs)/corpus'); } },
+              { title: 'Ask Companion', sub: 'Grounded AI Q&A with citations', icon: Sparkles, action: () => { setMenuOpen(false); router.push('/(tabs)/ask'); } },
+              { title: 'Guided Meditations', sub: 'OSHO Dynamic, Kundalini & Vipassana', icon: Compass, action: () => { setMenuOpen(false); setMeditateOpen(true); } },
+              { title: 'Sattva Radio', sub: '3 ambient contemplation channels', icon: Radio, action: () => { setMenuOpen(false); setRadioOpen(true); } },
+              { title: 'Saved & Journal', sub: 'Your bookmarks & private reflections', icon: Bookmark, action: () => { setMenuOpen(false); router.push('/(tabs)/saved'); } },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <Pressable
+                  key={item.title}
+                  onPress={item.action}
+                  style={[styles.drawerItem, { borderColor: c.borderSubtle, backgroundColor: c.bgSurface, flexDirection: 'row', alignItems: 'center', gap: 12 }]}
+                >
+                  <Icon color={c.accentLight} size={18} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: c.textPrimary, fontSize: 14, fontWeight: '600' }}>{item.title}</Text>
+                    <Text style={{ color: c.textMuted, fontSize: 11, marginTop: 2 }}>{item.sub}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
       </Modal>
@@ -377,7 +385,16 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   container: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 115, gap: 14 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  headerActions: { flexDirection: 'row', gap: 10 },
+  headerActions: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  themePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
   iconBtn: {
     width: 40,
     height: 40,

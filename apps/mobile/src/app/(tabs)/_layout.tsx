@@ -1,16 +1,18 @@
 import { Tabs } from 'expo-router';
 import { Bookmark, BookOpen, Home, Layers, Sparkles } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
+import { useMobileStore } from '@/store/useMobileStore';
 import { mobileTheme } from '@/theme';
 
 export default function TabsLayout() {
-  const c = mobileTheme.dark;
+  const themeMode = useMobileStore((s) => s.themeMode);
+  const c = themeMode === 'dark' ? mobileTheme.azure : mobileTheme.amber;
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: c.accentPale,
+        tabBarActiveTintColor: c.accentLight,
         tabBarInactiveTintColor: c.textMuted,
         tabBarStyle: {
           position: 'absolute',
@@ -47,7 +49,12 @@ export default function TabsLayout() {
         options={{
           title: '',
           tabBarIcon: () => (
-            <View style={styles.fab}>
+            <View
+              style={[
+                styles.fab,
+                { backgroundColor: c.accentPrimary, borderColor: c.bgBase },
+              ]}
+            >
               <Sparkles color="#FFFFFF" size={24} />
             </View>
           ),
