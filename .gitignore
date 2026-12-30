@@ -26,6 +26,7 @@ build/
 
 # Builds & Caches
 apps/web/dist/
+.expo/
 apps/mobile/.expo/
 apps/mobile/dist/
 packages/shared/dist/
