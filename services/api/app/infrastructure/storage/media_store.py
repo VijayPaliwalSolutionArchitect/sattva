@@ -144,6 +144,62 @@ async def test_s3_connection(settings: SattvaSettings, provider: str = "hostasia
         return {"provider": provider, "ok": False, "endpoint": url, "detail": str(exc)}
 
 
+def resolve_s3_object_key(raw_url: str | None, settings: SattvaSettings) -> str | None:
+    """If raw_url points to our private HostAsia S3 bucket, return its object key."""
+    if not raw_url:
+        return None
+    cleaned = raw_url.strip()
+    if cleaned.startswith("/api/v1/media/"):
+        return cleaned.removeprefix("/api/v1/media/").lstrip("/")
+    scheme, host = _parse_endpoint(settings.hostasia_s3_endpoint, secure_default=True)
+    prefix = f"{scheme}://{host}/{settings.hostasia_s3_bucket}/"
+    if cleaned.startswith(prefix):
+        return cleaned[len(prefix) :].lstrip("/")
+    return None
+
+
+def to_playable_media_url(raw_url: str | None, settings: SattvaSettings) -> str | None:
+    """Convert private HostAsia S3 URLs to our SigV4-signed /api/v1/media proxy path."""
+    if not raw_url:
+        return None
+    key = resolve_s3_object_key(raw_url, settings)
+    if key:
+        return f"/api/v1/media/{key}"
+    return raw_url
+
+
+async def fetch_s3_object_bytes(
+    object_key: str,
+    settings: SattvaSettings,
+    range_header: str | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    """Fetch an object (or byte range) from private HostAsia S3 using SigV4."""
+    clean_key = object_key.lstrip("/")
+    scheme, host = _parse_endpoint(settings.hostasia_s3_endpoint, secure_default=True)
+    path = f"/{settings.hostasia_s3_bucket}/{clean_key}"
+    url = f"{scheme}://{host}{path}"
+    empty_hash = hashlib.sha256(b"").hexdigest()
+    headers = _sign_s3_v4(
+        "GET",
+        host,
+        path,
+        empty_hash,
+        settings.hostasia_s3_access_key,
+        settings.hostasia_s3_secret_key,
+        region=settings.hostasia_s3_region,
+    )
+    if range_header:
+        headers["Range"] = range_header
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.get(url, headers=headers)
+    out_headers: dict[str, str] = {}
+    for h in ("content-type", "content-length", "content-range", "accept-ranges", "etag"):
+        val = resp.headers.get(h)
+        if val:
+            out_headers[h] = val
+    return resp.status_code, out_headers, resp.content
+
+
 async def store_media_object(
     filename: str,
     raw_bytes: bytes,

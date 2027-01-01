@@ -54,6 +54,10 @@ interface AdminOverview {
     tts_loaded_languages?: string[];
     tts_cached_files?: number;
     tts_upload_to_s3?: boolean;
+    tts_kokoro_version?: string | null;
+    tts_torch_version?: string | null;
+    tts_whisper_version?: string | null;
+    tts_device?: string | null;
   };
   counts: {
     works: number;
@@ -696,10 +700,15 @@ export function AdminPage() {
             <SpotlightCard className="p-6">
               <div className="flex items-center gap-3">
                 <Headphones className="size-5 text-azure-300" />
-                <h2 className="sattva-eyebrow text-azure-300">Kokoro-82M Neural TTS</h2>
+                <h2 className="sattva-eyebrow text-azure-300">Kokoro / Torch / Whisper</h2>
               </div>
               <p className="mt-2 font-serif text-xl font-semibold">
                 {overview.infrastructure.tts_online ? 'Online (:8002)' : 'Offline (Fallback)'}
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-[var(--sattva-text-muted)]">
+                kokoro {overview.infrastructure.tts_kokoro_version ?? '—'} · torch{' '}
+                {overview.infrastructure.tts_torch_version ?? '—'} · whisper{' '}
+                {overview.infrastructure.tts_whisper_version ?? '—'} ({overview.infrastructure.tts_device ?? 'cpu'})
               </p>
               <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
                 {overview.infrastructure.tts_cached_files ?? 0} cached WAV(s) ·{' '}

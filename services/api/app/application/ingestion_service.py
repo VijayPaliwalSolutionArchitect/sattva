@@ -591,6 +591,116 @@ async def ingest_text_content(
     return _record_job("text", fmt_norm or "txt", opts.talk_title or source_label, result)
 
 
+async def _transcribe_via_sidecar(
+    filename: str,
+    raw_bytes: bytes,
+    language: str,
+    settings: SattvaSettings,
+) -> dict[str, Any] | None:
+    """Call the local faster-whisper STT endpoint on services/tts (:8002)."""
+    base_url = (settings.tts_service_url or "").strip().rstrip("/")
+    if not base_url:
+        return None
+    url = f"{base_url}/api/v1/stt/transcribe"
+    try:
+        async with httpx.AsyncClient(timeout=max(180.0, settings.tts_timeout_sec * 3)) as client:
+            resp = await client.post(
+                url,
+                files={"file": (filename, raw_bytes)},
+                data={"language": language or "auto", "model_size": "base"},
+            )
+        if resp.status_code == 200:
+            data = resp.json()
+            if isinstance(data, dict) and data.get("segments"):
+                return data
+    except Exception:
+        return None
+    return None
+
+
+async def transcribe_talk_from_storage(
+    db: AsyncSession,
+    talk_id: str,
+    settings: SattvaSettings,
+) -> dict[str, Any]:
+    """Fetch an existing talk's audio from S3/local storage, run Whisper STT, and persist segments/quotes."""
+    from app.infrastructure.storage.media_store import fetch_s3_object_bytes, resolve_s3_object_key
+
+    talk = await db.get(Talk, talk_id)
+    if not talk:
+        raise ValueError(f"Talk {talk_id} not found.")
+    if not talk.audio_url:
+        raise ValueError(f"Talk {talk_id} has no audio_url.")
+
+    s3_key = resolve_s3_object_key(talk.audio_url, settings)
+    if s3_key:
+        status_code, _, raw_bytes = await fetch_s3_object_bytes(s3_key, settings)
+        if status_code != 200 or not raw_bytes:
+            raise RuntimeError(f"Failed fetching audio from S3 (HTTP {status_code}).")
+        filename = Path(s3_key).name
+    else:
+        local_path = Path(__file__).resolve().parents[2] / talk.audio_url.lstrip("/")
+        if not local_path.exists():
+            raise RuntimeError(f"Audio file not found locally: {talk.audio_url}")
+        raw_bytes = local_path.read_bytes()
+        filename = local_path.name
+
+    stt_res = await _transcribe_via_sidecar(filename, raw_bytes, talk.language or "auto", settings)
+    if not stt_res:
+        raise RuntimeError("Whisper STT sidecar (:8002) unavailable or returned no speech segments.")
+
+    segs = stt_res["segments"]
+    # Replace existing segments cleanly
+    from sqlalchemy import delete
+
+    await db.execute(delete(Segment).where(Segment.talk_id == talk.id))
+    for idx, s in enumerate(segs):
+        db.add(
+            Segment(
+                talk_id=talk.id,
+                idx=idx,
+                start_ms=int(s.get("start_ms", 0)),
+                end_ms=s.get("end_ms"),
+                text=str(s.get("text", "")).strip(),
+                lang=str(stt_res.get("language") or talk.language or "en"),
+            )
+        )
+
+    talk.transcript_status = "verified"
+    if stt_res.get("language"):
+        talk.language = str(stt_res["language"])
+    if stt_res.get("duration_sec") and float(stt_res["duration_sec"]) > 1:
+        talk.duration_sec = int(round(float(stt_res["duration_sec"])))
+
+    quotes_added = 0
+    candidate_quotes = _extract_candidate_quotes(segs, max_quotes=8)
+    if candidate_quotes:
+        max_num = await db.scalar(select(func.max(Quote.quote_number))) or 350
+        for q_text in candidate_quotes:
+            max_num = int(max_num) + 1
+            db.add(
+                Quote(
+                    quote_number=max_num,
+                    text=q_text,
+                    language=talk.language,
+                    work_id=talk.work_id,
+                    themes=talk.themes or ["awareness"],
+                    verified=True,
+                )
+            )
+            quotes_added += 1
+
+    await db.commit()
+    return {
+        "talk_id": talk.id,
+        "language": talk.language,
+        "duration_sec": talk.duration_sec,
+        "segments_created": len(segs),
+        "quotes_created": quotes_added,
+        "model": stt_res.get("model", "base"),
+    }
+
+
 def _safe_storage_filename(filename: str) -> str:
     """Return an S3-safe filename without spaces or unsafe path characters."""
     p = Path(filename)
@@ -693,26 +803,57 @@ async def ingest_uploaded_file(
             )
             note = f"Stored ({stored['backend']}): {media_url} · transcript indexed"
         else:
-            # Do NOT fabricate a placeholder segment or extract fake quotes from an untranscribed media file.
-            saved_extract_flag = opts.extract_quotes
-            opts.extract_quotes = False
-            result = await _persist_prose_or_segments(db, [], opts, filename)
-            opts.extract_quotes = saved_extract_flag
-            # Update estimated duration & keep talk immediately playable
-            talk_obj = await db.get(Talk, result["talk_id"])
-            if talk_obj:
-                talk_obj.duration_sec = max(10, int(est_duration_ms / 1000))
-                talk_obj.transcript_status = "pending"
-                await db.commit()
-            steps.append(
-                _step(
-                    "transcription",
-                    "pending",
-                    "No transcript attached yet; skipped fake placeholder segment/quote generation. "
-                    "Media is immediately playable for all users. Attach an .srt/.txt transcript to index quotes.",
+            # Automatically run local faster-whisper STT via services/tts (:8002)
+            stt_res = await _transcribe_via_sidecar(filename, raw_bytes, opts.language or "auto", cfg)
+            if stt_res and stt_res.get("segments"):
+                stt_segs = stt_res["segments"]
+                if stt_res.get("language"):
+                    opts.language = str(stt_res["language"])
+                steps.append(
+                    _step(
+                        "transcription",
+                        "ok",
+                        f"Whisper ({stt_res.get('model', 'base')}) transcribed {len(stt_segs)} segment(s) "
+                        f"[lang={opts.language}, {stt_res.get('duration_sec', 0)}s].",
+                    )
                 )
-            )
-            note = f"Stored ({stored['backend']}): {media_url} · playable (transcript pending)"
+                result = await _persist_prose_or_segments(db, stt_segs, opts, filename)
+                talk_obj = await db.get(Talk, result["talk_id"])
+                if talk_obj and stt_res.get("duration_sec"):
+                    talk_obj.duration_sec = max(1, int(round(float(stt_res["duration_sec"]))))
+                    talk_obj.transcript_status = "verified"
+                    await db.commit()
+                steps.append(
+                    _step(
+                        "quote_extraction",
+                        "ok",
+                        f"Extracted {result['quotes_created']} quote(s) from Whisper transcript.",
+                    )
+                )
+                note = (
+                    f"Stored ({stored['backend']}): {media_url} · "
+                    f"Whisper STT verified ({len(stt_segs)} segments)"
+                )
+            else:
+                # Fallback honestly if STT sidecar is unavailable or returns empty
+                saved_extract_flag = opts.extract_quotes
+                opts.extract_quotes = False
+                result = await _persist_prose_or_segments(db, [], opts, filename)
+                opts.extract_quotes = saved_extract_flag
+                talk_obj = await db.get(Talk, result["talk_id"])
+                if talk_obj:
+                    talk_obj.duration_sec = max(10, int(est_duration_ms / 1000))
+                    talk_obj.transcript_status = "pending"
+                    await db.commit()
+                steps.append(
+                    _step(
+                        "transcription",
+                        "pending",
+                        "Whisper STT sidecar unavailable; skipped fake placeholders. "
+                        "Media is immediately playable via SigV4 proxy (/api/v1/media).",
+                    )
+                )
+                note = f"Stored ({stored['backend']}): {media_url} · playable (transcript pending)"
 
         steps.append(
             _step(

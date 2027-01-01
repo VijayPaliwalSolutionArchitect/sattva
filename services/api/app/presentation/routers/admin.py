@@ -95,6 +95,10 @@ async def admin_overview(
     tts_online = False
     tts_engine = "browser-fallback"
     tts_loaded_languages: list[str] = []
+    tts_kokoro_version: str | None = None
+    tts_torch_version: str | None = None
+    tts_whisper_version: str | None = None
+    tts_device: str | None = None
     tts_cached_files = sum(1 for p in TTS_CACHE_DIR.glob("*.wav") if p.stat().st_size > 1024)
     if settings.tts_service_url.strip():
         try:
@@ -105,6 +109,10 @@ async def admin_overview(
                     tts_online = True
                     tts_engine = str(t_data.get("engine", "kokoro-82m"))
                     tts_loaded_languages = list(t_data.get("loaded_languages", []))
+                    tts_kokoro_version = t_data.get("kokoro_version")
+                    tts_torch_version = t_data.get("torch_version")
+                    tts_whisper_version = t_data.get("whisper_version")
+                    tts_device = t_data.get("device")
         except Exception:
             tts_online = False
 
@@ -134,6 +142,10 @@ async def admin_overview(
             "tts_loaded_languages": tts_loaded_languages,
             "tts_cached_files": tts_cached_files,
             "tts_upload_to_s3": settings.tts_upload_to_s3,
+            "tts_kokoro_version": tts_kokoro_version,
+            "tts_torch_version": tts_torch_version,
+            "tts_whisper_version": tts_whisper_version,
+            "tts_device": tts_device,
         },
         "counts": {
             "works": works_count,
@@ -601,6 +613,27 @@ async def expand_seed_admin(
     from app.infrastructure.db.seed import ensure_expanded_media_seed
 
     return await ensure_expanded_media_seed(db)
+
+
+@router.post("/talks/{talk_id}/transcribe")
+async def transcribe_talk_admin(
+    talk_id: str,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+    settings: SattvaSettings = Depends(get_settings),
+) -> dict:
+    _require_admin(user_id)
+    from app.application.ingestion_service import transcribe_talk_from_storage
+
+    try:
+        return await transcribe_talk_from_storage(db, talk_id, settings)
+    except Exception as exc:
+        raise SattvaAppError(
+            status_code=503,
+            code="STT_FAILED_503",
+            title="Transcription failed",
+            detail=str(exc),
+        ) from exc
 
 
 @router.post("/talks/{talk_id}/tts/generate")

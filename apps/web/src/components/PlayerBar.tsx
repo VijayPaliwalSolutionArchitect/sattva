@@ -88,7 +88,15 @@ export function PlayerBar() {
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const activeTalkId = activeTalk?.id ?? null;
-  const activeTalkAudioUrl = activeTalk?.audio_url ?? null;
+  const rawTalkAudioUrl = activeTalk?.audio_url ?? null;
+  // Route private HostAsia S3 URLs through our SigV4-signed /api/v1/media proxy (supports Range 206 seeking)
+  const activeTalkAudioUrl = rawTalkAudioUrl
+    ? rawTalkAudioUrl.startsWith('/api/v1/media/')
+      ? `${webConfig.apiBaseUrl}${rawTalkAudioUrl}`
+      : rawTalkAudioUrl.includes('.hostasia.in/')
+        ? `${webConfig.apiBaseUrl}/api/v1/media/${rawTalkAudioUrl.split('.hostasia.in/')[1]?.split('/').slice(1).join('/')}`
+        : rawTalkAudioUrl
+    : null;
   const activeTalkDuration = activeTalk?.duration_sec ?? 0;
   const activeTalkLang = activeTalk?.language || 'en';
   const activeTalkFallbackText = activeTalk?.summary || activeTalk?.title || '';

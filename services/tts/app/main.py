@@ -7,12 +7,13 @@ import logging
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.config import TtsSettings, get_tts_settings
 from app.engine import KokoroEngine
+from app.stt import WhisperSttEngine
 
 logging.basicConfig(
     level=logging.INFO,
@@ -21,6 +22,7 @@ logging.basicConfig(
 logger = logging.getLogger("sattva.tts.api")
 
 _engine: KokoroEngine | None = None
+_stt_engine: WhisperSttEngine | None = None
 
 
 def get_engine(settings: TtsSettings | None = None) -> KokoroEngine:
@@ -29,6 +31,22 @@ def get_engine(settings: TtsSettings | None = None) -> KokoroEngine:
         cfg = settings or get_tts_settings()
         _engine = KokoroEngine(sample_rate=cfg.sample_rate)
     return _engine
+
+
+def get_stt_engine() -> WhisperSttEngine:
+    global _stt_engine
+    if _stt_engine is None:
+        _stt_engine = WhisperSttEngine(default_model="base")
+    return _stt_engine
+
+
+def _pkg_version(name: str) -> str | None:
+    try:
+        from importlib.metadata import version
+
+        return version(name)
+    except Exception:
+        return None
 
 
 class SynthesizeRequest(BaseModel):
@@ -62,12 +80,18 @@ def create_app(settings: TtsSettings | None = None) -> FastAPI:
     @app.get("/health", tags=["System"])
     async def health() -> dict[str, object]:
         engine = get_engine(cfg)
+        stt = get_stt_engine()
         return {
             "status": "ok",
             "service": "sattva-tts",
             "version": cfg.app_version,
             "engine": "kokoro-82m",
+            "kokoro_version": _pkg_version("kokoro"),
+            "torch_version": _pkg_version("torch"),
+            "whisper_version": _pkg_version("faster-whisper"),
+            "device": "cpu",
             "loaded_languages": engine.loaded_languages,
+            "loaded_stt_models": stt.loaded_models,
         }
 
     @app.get("/ready", tags=["System"])
@@ -118,6 +142,31 @@ def create_app(settings: TtsSettings | None = None) -> FastAPI:
                 "Cache-Control": "public, max-age=86400",
             },
         )
+
+    @app.post("/api/v1/stt/transcribe", tags=["STT"])
+    async def transcribe(
+        file: UploadFile = File(...),
+        language: str = Form("auto"),
+        model_size: str = Form("base"),
+    ) -> dict[str, object]:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=422, detail="Audio file is empty.")
+        from pathlib import Path
+
+        suffix = Path(file.filename or "audio.mp3").suffix.lower() or ".mp3"
+        stt = get_stt_engine()
+        try:
+            return await asyncio.to_thread(
+                stt.transcribe_bytes,
+                raw,
+                suffix,
+                language,
+                model_size,
+            )
+        except Exception as exc:
+            logger.exception("STT transcription failed")
+            raise HTTPException(status_code=503, detail=f"Transcription failed: {exc}") from exc
 
     return app
 
