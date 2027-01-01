@@ -84,6 +84,8 @@ export function PlayerBar() {
   const [activeTab, setActiveTab] = useState<'transcript' | 'chapters'>('transcript');
   const [ttsAudioUrl, setTtsAudioUrl] = useState<string | null>(null);
   const [ttsProbeDoneForId, setTtsProbeDoneForId] = useState<string | null>(null);
+  const [ttsStatus, setTtsStatus] = useState<'idle' | 'loading' | 'ready' | 'fallback'>('idle');
+  const [audioError, setAudioError] = useState<string | null>(null);
 
   const activeTalkId = activeTalk?.id ?? null;
   const activeTalkAudioUrl = activeTalk?.audio_url ?? null;
@@ -96,23 +98,32 @@ export function PlayerBar() {
   useEffect(() => {
     let cancelled = false;
     setTtsAudioUrl(null);
+    setAudioError(null);
     if (!activeTalkId || activeTalkAudioUrl) {
       setTtsProbeDoneForId(activeTalkId);
+      setTtsStatus(activeTalkAudioUrl ? 'ready' : 'idle');
       return;
     }
 
     setTtsProbeDoneForId(null);
-    fetch(`${webConfig.apiBaseUrl}/api/v1/talks/${activeTalkId}/tts`, { method: 'GET' })
+    setTtsStatus('loading');
+    const url = `${webConfig.apiBaseUrl}/api/v1/talks/${activeTalkId}/tts`;
+    fetch(url, { method: 'GET' })
       .then((res) => {
         if (!cancelled) {
-          if (res.ok) {
-            setTtsAudioUrl(`${webConfig.apiBaseUrl}/api/v1/talks/${activeTalkId}/tts`);
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('audio')) {
+            setTtsAudioUrl(url);
+            setTtsStatus('ready');
+          } else {
+            setTtsStatus('fallback');
           }
           setTtsProbeDoneForId(activeTalkId);
         }
       })
       .catch(() => {
         if (!cancelled) {
+          setTtsStatus('fallback');
           setTtsProbeDoneForId(activeTalkId);
         }
       });
@@ -135,8 +146,12 @@ export function PlayerBar() {
       window.speechSynthesis?.cancel();
       audio.playbackRate = playbackRate;
       if (isPlaying) {
-        audio.play().catch(() => {
-          // Browser autoplay policy fallback
+        audio.play().catch((err) => {
+          // If browser blocks autoplay or stream fails, fall back cleanly instead of staying silent
+          if (err?.name === 'NotAllowedError') {
+            setAudioError('Tap Play to start audio');
+            setIsPlaying(false);
+          }
         });
       } else {
         audio.pause();
@@ -250,7 +265,25 @@ export function PlayerBar() {
         <audio
           ref={audioRef}
           src={effectiveAudioUrl}
-          preload="metadata"
+          preload="auto"
+          onCanPlay={() => {
+            setAudioError(null);
+            if (isPlaying && audioRef.current?.paused) {
+              audioRef.current.playbackRate = playbackRate;
+              audioRef.current.play().catch(() => {
+                // Handled by main effect
+              });
+            }
+          }}
+          onError={() => {
+            // If Kokoro WAV URL fails to decode/load, gracefully degrade to Web Speech
+            if (!activeTalkAudioUrl && ttsAudioUrl) {
+              setTtsAudioUrl(null);
+              setTtsStatus('fallback');
+            } else {
+              setAudioError('Audio stream unavailable');
+            }
+          }}
           onEnded={() => setIsPlaying(false)}
         />
       )}
@@ -488,6 +521,10 @@ export function PlayerBar() {
                 </p>
                 <p className="truncate text-xs tabular-nums text-[var(--sattva-text-muted)]">
                   {formatTime(currentTimeSec)} / {formatTime(activeTalk.duration_sec)}
+                  {ttsStatus === 'loading' && ' · Generating Kokoro voice…'}
+                  {ttsStatus === 'ready' && !activeTalkAudioUrl && ' · Kokoro HD'}
+                  {ttsStatus === 'fallback' && ' · Browser Voice'}
+                  {audioError && ` · ${audioError}`}
                 </p>
               </div>
             </button>

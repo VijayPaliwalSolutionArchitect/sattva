@@ -1,0 +1,27 @@
+[project]
+name = "sattva-tts"
+version = "1.0.0"
+description = "Sattva Local Neural TTS Sidecar — Kokoro-82M HTTP microservice."
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "kokoro>=0.9.4",
+    "torch>=2.5.0,<2.10.0",
+    "soundfile>=0.12.1",
+    "numpy>=1.26.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.28.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]

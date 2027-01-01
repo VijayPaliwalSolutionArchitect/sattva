@@ -86,6 +86,11 @@ class SattvaSettings(BaseSettings):
     minio_bucket: str = "sattva-media"
     minio_secure: bool = False
 
+    # Local Neural TTS Sidecar (Kokoro-82M)
+    tts_service_url: str = "http://127.0.0.1:8002"
+    tts_timeout_sec: float = 120.0
+    tts_upload_to_s3: bool = False
+
     # Admin Portal Credentials (override in production .env!)
     admin_email: str = "admin@sattva.app"
     admin_password: str = "SattvaAdmin@2026"
