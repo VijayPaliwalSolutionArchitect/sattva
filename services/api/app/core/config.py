@@ -19,7 +19,7 @@ class SattvaSettings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="SATTVA_",
-        env_file=".env",
+        env_file=(".env", "../../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -77,7 +77,7 @@ class SattvaSettings(BaseSettings):
     hostasia_s3_endpoint: str = "https://s3.hostasia.in"
     hostasia_s3_access_key: str = ""
     hostasia_s3_secret_key: str = ""
-    hostasia_s3_bucket: str = "sattva-media"
+    hostasia_s3_bucket: str = "sattva"
     hostasia_s3_region: str = "in-east-1"
 
     minio_endpoint: str = ""

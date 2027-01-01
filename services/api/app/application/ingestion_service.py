@@ -17,6 +17,7 @@ import csv
 import html
 import io
 import json
+import mimetypes
 import re
 import uuid
 import zipfile
@@ -27,7 +28,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import SattvaSettings, get_settings
@@ -174,21 +175,54 @@ def _extract_pdf_text(raw_bytes: bytes) -> str:
         return ""
 
 
-def _chunk_text_to_segments(text: str, words_per_chunk: int = 320) -> list[dict[str, Any]]:
-    """Split prose into ~320-word segments with estimated playback timestamps."""
-    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
-    if not paragraphs:
+def _strip_citations_and_urls(text: str) -> str:
+    """Remove inline markdown URLs and bracketed numeric citations for cleaner quotes & TTS."""
+    cleaned = re.sub(r"\[\d+\]\s*\(https?://[^)]+\)", "", text)
+    cleaned = re.sub(r"\(https?://[^)]+\)", "", cleaned)
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
+    cleaned = re.sub(r"\[\d+\]", "", cleaned)
+    cleaned = re.sub(r"\*\*(.*?)\*\*", r"\1", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    return cleaned.strip()
+
+
+def _chunk_text_to_segments(text: str, words_per_chunk: int = 180) -> list[dict[str, Any]]:
+    """Split prose into ~180-word segments with estimated playback timestamps.
+
+    Handles blank-line paragraphs, single-newline files, CRLF endings, and
+    single giant blocks without newlines by falling back to sentence splitting.
+    """
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not normalized:
+        return []
+
+    raw_paragraphs = [p.strip() for p in re.split(r"\n{2,}", normalized) if p.strip()]
+    units: list[str] = []
+    for para in raw_paragraphs:
+        if len(para.split()) <= words_per_chunk:
+            units.append(para)
+        else:
+            # Break large paragraph on single newlines first, then sentences
+            sub_lines = [ln.strip() for ln in para.split("\n") if ln.strip()]
+            for ln in sub_lines:
+                if len(ln.split()) <= words_per_chunk:
+                    units.append(ln)
+                else:
+                    sentences = re.split(r"(?<=[.!?।])\s+", ln)
+                    units.extend(s.strip() for s in sentences if s.strip())
+
+    if not units:
         return []
 
     segments: list[dict[str, Any]] = []
     current_words: list[str] = []
     current_ms = 0
 
-    for para in paragraphs:
-        words = para.split()
+    for unit in units:
+        words = unit.split()
         if current_words and len(current_words) + len(words) > words_per_chunk:
             chunk_text = " ".join(current_words)
-            duration_ms = max(15_000, int(len(current_words) * 420))
+            duration_ms = max(12_000, int(len(current_words) * 420))
             segments.append(
                 {
                     "start_ms": current_ms,
@@ -202,7 +236,7 @@ def _chunk_text_to_segments(text: str, words_per_chunk: int = 320) -> list[dict[
 
     if current_words:
         chunk_text = " ".join(current_words)
-        duration_ms = max(15_000, int(len(current_words) * 420))
+        duration_ms = max(12_000, int(len(current_words) * 420))
         segments.append(
             {
                 "start_ms": current_ms,
@@ -218,10 +252,13 @@ def _extract_candidate_quotes(segments: list[dict[str, Any]], max_quotes: int = 
     quotes: list[str] = []
     seen: set[str] = set()
     for seg in segments:
-        sentences = re.split(r"(?<=[.!?])\s+", seg["text"])
+        cleaned_seg = _strip_citations_and_urls(seg["text"])
+        sentences = re.split(r"(?<=[.!?।])\s+", cleaned_seg)
         for sentence in sentences:
-            s = sentence.strip()
-            if 45 <= len(s) <= 260 and s not in seen:
+            s = sentence.strip().strip('"“”\'')
+            if "http://" in s or "https://" in s:
+                continue
+            if 40 <= len(s) <= 240 and s not in seen:
                 seen.add(s)
                 quotes.append(s)
                 if len(quotes) >= max_quotes:
@@ -330,9 +367,12 @@ async def _persist_structured_json(
             segments_created += 1
 
         if opts.extract_quotes and segs:
+            max_num = await db.scalar(select(func.max(Quote.quote_number))) or 350
             for q_text in _extract_candidate_quotes(segs):
+                max_num = int(max_num) + 1
                 db.add(
                     Quote(
+                        quote_number=max_num,
                         text=q_text,
                         language=talk.language,
                         work_id=work.id,
@@ -393,9 +433,12 @@ async def _persist_prose_or_segments(
 
     quotes_created = 0
     if opts.extract_quotes and segs:
+        max_num = await db.scalar(select(func.max(Quote.quote_number))) or 350
         for q_text in _extract_candidate_quotes(segs):
+            max_num = int(max_num) + 1
             db.add(
                 Quote(
+                    quote_number=max_num,
                     text=q_text,
                     language=talk.language,
                     work_id=work.id,
@@ -483,6 +526,47 @@ async def ingest_text_content(
     return _record_job("text", fmt_norm or "txt", opts.talk_title or source_label, result)
 
 
+def _safe_storage_filename(filename: str) -> str:
+    """Return an S3-safe filename without spaces or unsafe path characters."""
+    p = Path(filename)
+    stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", p.stem).strip("._-") or "file"
+    ext = re.sub(r"[^a-zA-Z0-9.]+", "", p.suffix.lower())
+    return f"{uuid.uuid4().hex[:8]}_{stem[:80]}{ext}"
+
+
+async def _archive_document_to_storage(
+    filename: str,
+    raw_bytes: bytes,
+    settings: SattvaSettings | None,
+    storage_target: str,
+) -> dict[str, Any] | None:
+    """Archive uploaded document files to configured S3/MinIO storage (or explicit target)."""
+    cfg = settings or get_settings()
+    target = (storage_target or cfg.storage_default_target or "auto").lower()
+    has_s3 = bool(cfg.hostasia_s3_access_key and cfg.hostasia_s3_secret_key)
+    has_minio = bool(cfg.minio_endpoint.strip())
+
+    # Archive documents whenever S3/MinIO is configured or explicitly requested
+    if target == "local" or (target == "auto" and not has_s3 and not has_minio):
+        return None
+
+    safe_name = f"documents/{_safe_storage_filename(filename)}"
+    guessed_type, _ = mimetypes.guess_type(filename)
+    content_type = guessed_type or "application/octet-stream"
+    try:
+        return await store_media_object(
+            safe_name,
+            raw_bytes,
+            content_type,
+            cfg,
+            storage_target=target,
+        )
+    except Exception:
+        if target in {"hostasia", "minio"}:
+            raise
+        return None
+
+
 async def ingest_uploaded_file(
     db: AsyncSession,
     filename: str,
@@ -497,7 +581,7 @@ async def ingest_uploaded_file(
         opts.talk_title = stem or "Uploaded Discourse"
 
     if ext in AUDIO_EXTENSIONS or ext in VIDEO_EXTENSIONS:
-        safe_name = f"{uuid.uuid4().hex[:8]}_{Path(filename).name}"
+        safe_name = _safe_storage_filename(filename)
         cfg = settings or get_settings()
         stored = await store_media_object(
             safe_name,
@@ -524,13 +608,22 @@ async def ingest_uploaded_file(
         result = await _persist_prose_or_segments(db, placeholder_seg, opts, filename)
         return _record_job("file", fmt_id, filename, result, note=f"Stored ({stored['backend']}): {media_url}")
 
+    archived = await _archive_document_to_storage(filename, raw_bytes, settings, storage_target)
+    archive_note = f"Archived ({archived['backend']}): {archived['url']}" if archived else ""
+
     if ext == ".docx":
         text = _extract_docx_text(raw_bytes)
-        return await ingest_text_content(db, text, "txt", opts, source_label=filename)
+        job = await ingest_text_content(db, text, "txt", opts, source_label=filename)
+        if archive_note:
+            job["note"] = archive_note
+        return job
 
     if ext == ".epub":
         text = _extract_epub_text(raw_bytes)
-        return await ingest_text_content(db, text, "txt", opts, source_label=filename)
+        job = await ingest_text_content(db, text, "txt", opts, source_label=filename)
+        if archive_note:
+            job["note"] = archive_note
+        return job
 
     if ext == ".pdf":
         text = _extract_pdf_text(raw_bytes)
@@ -539,7 +632,10 @@ async def ingest_uploaded_file(
                 f"PDF document '{filename}' ({len(raw_bytes) // 1024} KB) registered in archive. "
                 "Install pypdf on the API host for full automatic page text extraction."
             )
-        return await ingest_text_content(db, text, "txt", opts, source_label=filename)
+        job = await ingest_text_content(db, text, "txt", opts, source_label=filename)
+        if archive_note:
+            job["note"] = archive_note
+        return job
 
     decoded = raw_bytes.decode("utf-8", errors="replace")
     fmt_map = {
@@ -555,7 +651,10 @@ async def ingest_uploaded_file(
         ".markdown": "md",
     }
     fmt_id = fmt_map.get(ext, "txt")
-    return await ingest_text_content(db, decoded, fmt_id, opts, source_label=filename)
+    job = await ingest_text_content(db, decoded, fmt_id, opts, source_label=filename)
+    if archive_note:
+        job["note"] = archive_note
+    return job
 
 
 async def ingest_remote_url(

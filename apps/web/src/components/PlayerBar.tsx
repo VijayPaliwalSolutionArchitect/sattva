@@ -19,6 +19,46 @@ function formatTime(sec: number): string {
   return `${m}:${rem.toString().padStart(2, '0')}`;
 }
 
+function cleanTextForSpeech(raw: string): string {
+  return raw
+    .replace(/\[\d+\]\s*\(https?:\/\/[^)]+\)/g, '')
+    .replace(/\(https?:\/\/[^)]+\)/g, '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\[\d+\]/g, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function splitTextIntoSpeechChunks(raw: string, maxChars = 220): string[] {
+  const cleaned = cleanTextForSpeech(raw);
+  if (!cleaned) return [];
+  const sentences = cleaned
+    .split(/(?<=[.!?।])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const chunks: string[] = [];
+  for (const sentence of sentences) {
+    if (sentence.length <= maxChars) {
+      chunks.push(sentence);
+    } else {
+      const words = sentence.split(/\s+/);
+      let buf = '';
+      for (const word of words) {
+        if (buf && buf.length + 1 + word.length > maxChars) {
+          chunks.push(buf);
+          buf = word;
+        } else {
+          buf = buf ? `${buf} ${word}` : word;
+        }
+      }
+      if (buf) chunks.push(buf);
+    }
+  }
+  return chunks;
+}
+
 export function PlayerBar() {
   const {
     activeTalk,
@@ -39,35 +79,54 @@ export function PlayerBar() {
   const [momentSavedToast, setMomentSavedToast] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const currentTimeRef = useRef(currentTimeSec);
+  currentTimeRef.current = currentTimeSec;
   const [activeTab, setActiveTab] = useState<'transcript' | 'chapters'>('transcript');
   const [ttsAudioUrl, setTtsAudioUrl] = useState<string | null>(null);
+  const [ttsProbeDoneForId, setTtsProbeDoneForId] = useState<string | null>(null);
+
+  const activeTalkId = activeTalk?.id ?? null;
+  const activeTalkAudioUrl = activeTalk?.audio_url ?? null;
+  const activeTalkDuration = activeTalk?.duration_sec ?? 0;
+  const activeTalkLang = activeTalk?.language || 'en';
+  const activeTalkFallbackText = activeTalk?.summary || activeTalk?.title || '';
+  const segmentsKey = activeSegments.map((s) => s.id).join('|');
 
   // Probe backend Kokoro neural TTS when talk has no audio_url
   useEffect(() => {
     let cancelled = false;
     setTtsAudioUrl(null);
-    if (!activeTalk || activeTalk.audio_url) return;
+    if (!activeTalkId || activeTalkAudioUrl) {
+      setTtsProbeDoneForId(activeTalkId);
+      return;
+    }
 
-    fetch(`${webConfig.apiBaseUrl}/api/v1/talks/${activeTalk.id}/tts`, { method: 'GET' })
+    setTtsProbeDoneForId(null);
+    fetch(`${webConfig.apiBaseUrl}/api/v1/talks/${activeTalkId}/tts`, { method: 'GET' })
       .then((res) => {
-        if (!cancelled && res.ok) {
-          setTtsAudioUrl(`${webConfig.apiBaseUrl}/api/v1/talks/${activeTalk.id}/tts`);
+        if (!cancelled) {
+          if (res.ok) {
+            setTtsAudioUrl(`${webConfig.apiBaseUrl}/api/v1/talks/${activeTalkId}/tts`);
+          }
+          setTtsProbeDoneForId(activeTalkId);
         }
       })
       .catch(() => {
-        // Fallback to browser Web Speech TTS
+        if (!cancelled) {
+          setTtsProbeDoneForId(activeTalkId);
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [activeTalk]);
+  }, [activeTalkId, activeTalkAudioUrl]);
 
-  const effectiveAudioUrl = activeTalk?.audio_url || ttsAudioUrl;
+  const effectiveAudioUrl = activeTalkAudioUrl || ttsAudioUrl;
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!activeTalk) {
+    if (!activeTalkId) {
       window.speechSynthesis?.cancel();
       return;
     }
@@ -85,62 +144,83 @@ export function PlayerBar() {
       return;
     }
 
+    // Wait for /tts probe to settle before falling back to Web Speech API
+    if (ttsProbeDoneForId !== activeTalkId) return;
+
     // Browser Web Speech TTS fallback when neither audio_url nor Kokoro WAV is available
     if (!('speechSynthesis' in window)) return;
+    let cancelled = false;
     let speakTimer: number | undefined;
 
     if (isPlaying) {
       const spokenText =
-        activeSegments.map((s) => s.text).join(' ') || activeTalk.summary || activeTalk.title;
+        activeSegments.map((s) => s.text).join(' ').trim() || activeTalkFallbackText;
+      const chunks = splitTextIntoSpeechChunks(spokenText);
+      if (chunks.length === 0) return;
+
       window.speechSynthesis.cancel();
 
-      // Delay 60ms so Chromium cancel() doesn't abort the new utterance
-      speakTimer = window.setTimeout(() => {
-        const sentences = spokenText
-          .split(/(?<=[.!?।])\s+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        const chunks = sentences.length > 0 ? sentences : [spokenText];
+      const speakChunk = (index: number) => {
+        if (cancelled) return;
+        if (index >= chunks.length) {
+          setIsPlaying(false);
+          return;
+        }
         const voices = window.speechSynthesis.getVoices();
-        const langPrefix = (activeTalk.language || 'en').slice(0, 2).toLowerCase();
+        const langPrefix = activeTalkLang.slice(0, 2).toLowerCase();
         const preferredVoice =
           voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix)) || voices[0];
 
-        chunks.forEach((chunk, index) => {
-          const utterance = new SpeechSynthesisUtterance(chunk);
-          utterance.lang = activeTalk.language || 'en';
-          if (preferredVoice) utterance.voice = preferredVoice;
-          utterance.rate = Math.min(2.0, Math.max(0.75, playbackRate));
-          if (index === chunks.length - 1) {
-            utterance.onend = () => setIsPlaying(false);
+        const utterance = new SpeechSynthesisUtterance(chunks[index]);
+        utterance.lang = activeTalkLang;
+        if (preferredVoice) utterance.voice = preferredVoice;
+        utterance.rate = Math.min(2.0, Math.max(0.75, playbackRate));
+        utterance.onend = () => {
+          if (!cancelled) {
+            speakChunk(index + 1);
           }
-          utterance.onerror = () => setIsPlaying(false);
-          window.speechSynthesis.speak(utterance);
-        });
-      }, 60);
+        };
+        utterance.onerror = (evt) => {
+          if (cancelled) return;
+          // Ignore transient cancel/interrupt events caused by Chromium speech queue reset
+          if (evt.error === 'canceled' || evt.error === 'interrupted') return;
+          // Skip a single failing chunk instead of cutting off the whole talk
+          if (index + 1 < chunks.length) {
+            speakChunk(index + 1);
+          } else {
+            setIsPlaying(false);
+          }
+        };
+        window.speechSynthesis.speak(utterance);
+      };
+
+      // Delay briefly so Chromium cancel() finishes before starting the first utterance
+      speakTimer = window.setTimeout(() => speakChunk(0), 80);
     } else {
       window.speechSynthesis.cancel();
     }
 
     return () => {
+      cancelled = true;
       if (speakTimer) window.clearTimeout(speakTimer);
       window.speechSynthesis?.cancel();
     };
-  }, [activeTalk, activeSegments, effectiveAudioUrl, isPlaying, playbackRate, setIsPlaying]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTalkId, segmentsKey, activeTalkLang, activeTalkFallbackText, effectiveAudioUrl, ttsProbeDoneForId, isPlaying, playbackRate, setIsPlaying]);
 
   // Fallback timer tick when remote audio stream isn't loaded
   useEffect(() => {
-    if (!activeTalk || !isPlaying) return;
+    if (!activeTalkId || !isPlaying) return;
     const id = window.setInterval(() => {
       const audio = audioRef.current;
       if (audio && !audio.paused && audio.duration) {
         setCurrentTimeSec(audio.currentTime);
       } else {
-        setCurrentTimeSec(Math.min(activeTalk.duration_sec, currentTimeSec + playbackRate));
+        setCurrentTimeSec(Math.min(activeTalkDuration, currentTimeRef.current + playbackRate));
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [activeTalk, isPlaying, currentTimeSec, playbackRate, setCurrentTimeSec]);
+  }, [activeTalkId, activeTalkDuration, isPlaying, playbackRate, setCurrentTimeSec]);
 
   if (!activeTalk) return null;
 
