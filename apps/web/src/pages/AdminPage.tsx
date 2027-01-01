@@ -48,6 +48,12 @@ interface AdminOverview {
     hostasia_endpoint?: string;
     hostasia_bucket?: string;
     hostasia_region?: string;
+    tts_online?: boolean;
+    tts_engine?: string;
+    tts_endpoint?: string;
+    tts_loaded_languages?: string[];
+    tts_cached_files?: number;
+    tts_upload_to_s3?: boolean;
   };
   counts: {
     works: number;
@@ -75,6 +81,13 @@ interface SupportedFormat {
   category: string;
 }
 
+interface PipelineStep {
+  stage: string;
+  status: string;
+  message: string;
+  at?: string;
+}
+
 interface IngestionJob {
   id: string;
   source_type: string;
@@ -82,6 +95,7 @@ interface IngestionJob {
   label: string;
   status: string;
   note: string;
+  pipeline_steps?: PipelineStep[];
   created_at: string;
   work_id: string;
   work_slug: string;
@@ -187,6 +201,9 @@ export function AdminPage() {
   const [ingesting, setIngesting] = useState(false);
   const [ingestResult, setIngestResult] = useState<IngestionJob | null>(null);
   const [ingestError, setIngestError] = useState<string | null>(null);
+  const [ttsGeneratingForId, setTtsGeneratingForId] = useState<string | null>(null);
+  const [ttsStatusMsg, setTtsStatusMsg] = useState<string | null>(null);
+  const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
 
   // Corpus CRUD state
   const [crudEntity, setCrudEntity] = useState<'talks' | 'works' | 'quotes'>('talks');
@@ -587,7 +604,24 @@ export function AdminPage() {
             Admin Studio
           </h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold ${
+              overview.infrastructure.tts_online
+                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                : 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+            }`}
+            title={
+              overview.infrastructure.tts_endpoint
+                ? `Kokoro endpoint: ${overview.infrastructure.tts_endpoint}`
+                : 'Kokoro TTS sidecar offline'
+            }
+          >
+            <Headphones className="size-3.5" />
+            {overview.infrastructure.tts_online
+              ? `Kokoro-82M Online · ${overview.infrastructure.tts_cached_files ?? 0} cached`
+              : 'Kokoro Offline (Browser Voice)'}
+          </span>
           <button
             type="button"
             onClick={() => adminToken && loadAdminData(adminToken)}
@@ -632,7 +666,7 @@ export function AdminPage() {
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             <SpotlightCard className="p-6">
               <div className="flex items-center gap-3">
                 <Database className="size-5 text-azure-300" />
@@ -656,6 +690,20 @@ export function AdminPage() {
               </p>
               <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
                 OAuth Enabled: {overview.infrastructure.oauth_enabled ? 'Yes' : 'No'}
+              </p>
+            </SpotlightCard>
+
+            <SpotlightCard className="p-6">
+              <div className="flex items-center gap-3">
+                <Headphones className="size-5 text-azure-300" />
+                <h2 className="sattva-eyebrow text-azure-300">Kokoro-82M Neural TTS</h2>
+              </div>
+              <p className="mt-2 font-serif text-xl font-semibold">
+                {overview.infrastructure.tts_online ? 'Online (:8002)' : 'Offline (Fallback)'}
+              </p>
+              <p className="mt-1 text-xs text-[var(--sattva-text-muted)]">
+                {overview.infrastructure.tts_cached_files ?? 0} cached WAV(s) ·{' '}
+                {overview.infrastructure.tts_upload_to_s3 ? 'S3 sync on' : 'Local cache'}
               </p>
             </SpotlightCard>
           </div>
@@ -722,7 +770,7 @@ export function AdminPage() {
                 Supported Formats ({formats.length || 12} Pipelines Active)
               </span>
               <span className="text-[11px] text-[var(--sattva-text-muted)]">
-                Auto-segments prose into 320-word chunks &amp; extracts quotes
+                Auto-segments prose into 180-word chunks &amp; archives source files to S3
               </span>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -1006,7 +1054,7 @@ export function AdminPage() {
                     Auto-extract Quotes
                   </label>
                   <label className="inline-flex items-center gap-2 text-xs text-[var(--sattva-text-secondary)]">
-                    <span>Media Target:</span>
+                    <span>Storage:</span>
                     <select
                       value={storageTarget}
                       onChange={(e) =>
@@ -1014,10 +1062,20 @@ export function AdminPage() {
                       }
                       className="rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-2 py-1 text-xs focus:border-azure-500 focus:outline-none"
                     >
-                      <option value="auto">Auto (HostAsia S3 → MinIO → Local)</option>
-                      <option value="hostasia">HostAsia Object Storage (s3.hostasia.in)</option>
-                      <option value="minio">MinIO S3</option>
-                      <option value="local">Local /uploads/media</option>
+                      <option value="auto">
+                        Auto — Recommended ({overview.infrastructure.hostasia_configured ? 'uses HostAsia S3' : overview.infrastructure.minio_configured ? 'uses MinIO' : 'uses Local Disk'})
+                      </option>
+                      {overview.infrastructure.hostasia_configured && (
+                        <option value="hostasia">
+                          HostAsia S3 (bucket: {overview.infrastructure.hostasia_bucket || 'sattva'})
+                        </option>
+                      )}
+                      {overview.infrastructure.minio_configured && (
+                        <option value="minio">
+                          MinIO S3 (bucket: {overview.infrastructure.minio_bucket || 'sattva-media'})
+                        </option>
+                      )}
+                      <option value="local">Local Server Disk (/uploads/media)</option>
                     </select>
                   </label>
                 </div>
@@ -1043,71 +1101,188 @@ export function AdminPage() {
             )}
 
             {ingestResult && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-xs">
-                <div>
-                  <span className="font-semibold text-emerald-300">
-                    Ingested ({ingestResult.format.toUpperCase()}):
-                  </span>{' '}
-                  {ingestResult.talks_created} talk(s), {ingestResult.segments_created} segment(s),{' '}
-                  {ingestResult.quotes_created} quote(s).
-                </div>
-                <div className="flex gap-2">
-                  {ingestResult.talk_id && (
+              <div className="mt-4 space-y-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="font-semibold text-emerald-300">
+                      Ingested ({ingestResult.format.toUpperCase()}):
+                    </span>{' '}
+                    {ingestResult.talks_created} talk(s), {ingestResult.segments_created} segment(s),{' '}
+                    {ingestResult.quotes_created} quote(s).
+                    {ingestResult.note && (
+                      <p className="mt-0.5 text-[11px] text-[var(--sattva-text-muted)]">
+                        {ingestResult.note}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {ingestResult.talk_id &&
+                      ingestResult.format !== 'audio' &&
+                      ingestResult.format !== 'video' && (
+                        <button
+                          type="button"
+                          disabled={ttsGeneratingForId === ingestResult.talk_id}
+                          onClick={async () => {
+                            if (!adminToken || !ingestResult.talk_id) return;
+                            setTtsGeneratingForId(ingestResult.talk_id);
+                            setTtsStatusMsg(null);
+                            try {
+                              const r = await fetch(
+                                `${webConfig.apiBaseUrl}/api/v1/admin/talks/${ingestResult.talk_id}/tts/generate`,
+                                {
+                                  method: 'POST',
+                                  headers: { Authorization: `Bearer ${adminToken}` },
+                                }
+                              );
+                              if (r.ok) {
+                                const d = (await r.json()) as { size_bytes: number };
+                                setTtsStatusMsg(
+                                  `Kokoro HD audio ready (${Math.round(d.size_bytes / 1024)} KB WAV).`
+                                );
+                                await loadAdminData(adminToken);
+                              } else {
+                                setTtsStatusMsg('Kokoro TTS sidecar unavailable (:8002).');
+                              }
+                            } finally {
+                              setTtsGeneratingForId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/20 px-3 py-1 font-semibold text-emerald-100 disabled:opacity-50"
+                        >
+                          <Headphones className="size-3" />
+                          {ttsGeneratingForId === ingestResult.talk_id
+                            ? 'Synthesizing...'
+                            : 'Generate Kokoro HD'}
+                        </button>
+                      )}
+                    {ingestResult.talk_id && (
+                      <Link
+                        to={`/talk/${ingestResult.talk_id}`}
+                        className="rounded-full bg-azure-500 px-3 py-1 font-semibold text-white"
+                      >
+                        Open Talk
+                      </Link>
+                    )}
                     <Link
-                      to={`/talk/${ingestResult.talk_id}`}
-                      className="rounded-full bg-azure-500 px-3 py-1 font-semibold text-white"
+                      to={`/work/${ingestResult.work_slug}`}
+                      className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 font-semibold"
                     >
-                      Open Talk
+                      Open Work
                     </Link>
-                  )}
-                  <Link
-                    to={`/work/${ingestResult.work_slug}`}
-                    className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 font-semibold"
-                  >
-                    Open Work
-                  </Link>
+                  </div>
                 </div>
+
+                {ttsStatusMsg && (
+                  <p className="font-mono text-[11px] text-emerald-200">{ttsStatusMsg}</p>
+                )}
+
+                {ingestResult.pipeline_steps && ingestResult.pipeline_steps.length > 0 && (
+                  <div className="rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/80 p-3 font-mono text-[11px]">
+                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-azure-300">
+                      Verbose Pipeline Trace
+                    </p>
+                    <ul className="space-y-1">
+                      {ingestResult.pipeline_steps.map((st, i) => (
+                        <li key={`${st.stage}-${i}`} className="flex items-start gap-2">
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                              st.status === 'ok'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : st.status === 'pending'
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : 'bg-slate-500/20 text-slate-300'
+                            }`}
+                          >
+                            {st.status}
+                          </span>
+                          <span className="shrink-0 text-azure-300">[{st.stage}]</span>
+                          <span className="text-[var(--sattva-text-secondary)]">{st.message}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
           </SpotlightCard>
 
           {/* Ingestion Job History */}
           <SpotlightCard className="p-6">
-            <h2 className="sattva-eyebrow mb-4 text-azure-300">Recent Ingestion Jobs</h2>
+            <h2 className="sattva-eyebrow mb-4 text-azure-300">
+              Recent Ingestion Jobs ({jobs.length})
+            </h2>
             {jobs.length === 0 ? (
               <p className="text-sm text-[var(--sattva-text-muted)]">
-                No ingestion jobs run in this session yet. Upload a file, paste content, or link a
-                URL above.
+                No ingestion jobs run yet. Upload a file, paste content, or link a URL above.
               </p>
             ) : (
               <div className="space-y-2.5">
-                {jobs.map((job) => (
-                  <div
-                    key={job.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--sattva-border-subtle)] p-3.5 text-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-azure-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-azure-300">
-                          {job.format}
-                        </span>
-                        <span className="font-semibold">{job.label}</span>
+                {jobs.map((job) => {
+                  const isOpen = expandedJobId === job.id;
+                  return (
+                    <div
+                      key={job.id}
+                      className="rounded-xl border border-[var(--sattva-border-subtle)] p-3.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="rounded bg-azure-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-azure-300">
+                              {job.format}
+                            </span>
+                            <span className="font-semibold">{job.label}</span>
+                          </div>
+                          <p className="mt-1 text-[var(--sattva-text-muted)]">
+                            {job.talks_created} talks · {job.segments_created} segments ·{' '}
+                            {job.quotes_created} quotes {job.note ? `· ${job.note}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {job.pipeline_steps && job.pipeline_steps.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedJobId(isOpen ? null : job.id)}
+                              className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 font-semibold text-azure-300 hover:border-azure-300"
+                            >
+                              {isOpen ? 'Hide Log' : 'View Log'}
+                            </button>
+                          )}
+                          {job.talk_id && (
+                            <Link
+                              to={`/talk/${job.talk_id}`}
+                              className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 font-semibold hover:border-azure-300"
+                            >
+                              Inspect
+                            </Link>
+                          )}
+                        </div>
                       </div>
-                      <p className="mt-1 text-[var(--sattva-text-muted)]">
-                        {job.talks_created} talks · {job.segments_created} segments ·{' '}
-                        {job.quotes_created} quotes {job.note ? `· ${job.note}` : ''}
-                      </p>
+                      {isOpen && job.pipeline_steps && (
+                        <ul className="mt-3 space-y-1 rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/70 p-2.5 font-mono text-[11px]">
+                          {job.pipeline_steps.map((st, idx) => (
+                            <li key={`${st.stage}-${idx}`} className="flex items-start gap-2">
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                  st.status === 'ok'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : st.status === 'pending'
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-slate-500/20 text-slate-300'
+                                }`}
+                              >
+                                {st.status}
+                              </span>
+                              <span className="shrink-0 text-azure-300">[{st.stage}]</span>
+                              <span className="text-[var(--sattva-text-secondary)]">
+                                {st.message}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                    {job.talk_id && (
-                      <Link
-                        to={`/talk/${job.talk_id}`}
-                        className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 font-semibold hover:border-azure-300"
-                      >
-                        Inspect
-                      </Link>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </SpotlightCard>

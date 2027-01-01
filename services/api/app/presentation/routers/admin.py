@@ -88,6 +88,26 @@ async def admin_overview(
     except Exception:
         redis_status = "In-Memory Dev Fallback (Redis offline)"
 
+    # Probe live Kokoro-82M TTS Sidecar
+    from app.application.tts_service import TTS_CACHE_DIR
+    import httpx
+
+    tts_online = False
+    tts_engine = "browser-fallback"
+    tts_loaded_languages: list[str] = []
+    tts_cached_files = sum(1 for p in TTS_CACHE_DIR.glob("*.wav") if p.stat().st_size > 1024)
+    if settings.tts_service_url.strip():
+        try:
+            async with httpx.AsyncClient(timeout=1.5) as client:
+                t_resp = await client.get(f"{settings.tts_service_url.rstrip('/')}/health")
+                if t_resp.status_code == 200:
+                    t_data = t_resp.json()
+                    tts_online = True
+                    tts_engine = str(t_data.get("engine", "kokoro-82m"))
+                    tts_loaded_languages = list(t_data.get("loaded_languages", []))
+        except Exception:
+            tts_online = False
+
     return {
         "infrastructure": {
             "environment": settings.env,
@@ -108,6 +128,12 @@ async def admin_overview(
             "hostasia_endpoint": settings.hostasia_s3_endpoint,
             "hostasia_bucket": settings.hostasia_s3_bucket,
             "hostasia_region": settings.hostasia_s3_region,
+            "tts_online": tts_online,
+            "tts_engine": tts_engine,
+            "tts_endpoint": settings.tts_service_url,
+            "tts_loaded_languages": tts_loaded_languages,
+            "tts_cached_files": tts_cached_files,
+            "tts_upload_to_s3": settings.tts_upload_to_s3,
         },
         "counts": {
             "works": works_count,
@@ -244,6 +270,7 @@ async def admin_ingest_file(
     themes: str = Form(""),
     extract_quotes: bool = Form(True),
     summary: str = Form(""),
+    transcript: str = Form(""),
     storage_target: str = Form("auto"),
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
@@ -275,6 +302,7 @@ async def admin_ingest_file(
         themes=theme_list,
         extract_quotes=extract_quotes,
         summary=summary or None,
+        transcript=transcript or None,
     )
     try:
         return await ingest_uploaded_file(
@@ -573,6 +601,31 @@ async def expand_seed_admin(
     from app.infrastructure.db.seed import ensure_expanded_media_seed
 
     return await ensure_expanded_media_seed(db)
+
+
+@router.post("/talks/{talk_id}/tts/generate")
+async def generate_talk_tts_admin(
+    talk_id: str,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_admin(user_id)
+    from app.application.tts_service import get_or_generate_talk_tts
+
+    wav_path = await get_or_generate_talk_tts(db, talk_id)
+    if not wav_path:
+        raise SattvaAppError(
+            status_code=503,
+            code="TTS_UNAVAILABLE_503",
+            title="Kokoro TTS unavailable",
+            detail="Kokoro-82M sidecar (:8002) is offline or returned no audio.",
+        )
+    return {
+        "talk_id": talk_id,
+        "status": "ready",
+        "size_bytes": wav_path.stat().st_size,
+        "url": f"/api/v1/talks/{talk_id}/tts",
+    }
 
 
 @router.post("/storage/test")

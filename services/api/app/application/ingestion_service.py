@@ -56,7 +56,31 @@ SUPPORTED_FORMATS: list[dict[str, str]] = [
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".aac", ".flac"}
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov"}
 
-_INGESTION_JOBS: list[dict[str, Any]] = []
+JOBS_LOG_FILE = Path(__file__).resolve().parents[2] / "uploads" / "ingestion_jobs.json"
+JOBS_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+
+def _load_persisted_jobs() -> list[dict[str, Any]]:
+    try:
+        if JOBS_LOG_FILE.exists():
+            data = json.loads(JOBS_LOG_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data[:50]
+    except Exception:
+        pass
+    return []
+
+
+def _save_persisted_jobs(jobs: list[dict[str, Any]]) -> None:
+    try:
+        tmp = JOBS_LOG_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(jobs[:50], indent=2), encoding="utf-8")
+        tmp.replace(JOBS_LOG_FILE)
+    except Exception:
+        pass
+
+
+_INGESTION_JOBS: list[dict[str, Any]] = _load_persisted_jobs()
 
 
 @dataclass
@@ -71,6 +95,7 @@ class IngestOptions:
     audio_url: str | None = None
     video_url: str | None = None
     summary: str | None = None
+    transcript: str | None = None
 
 
 def _slugify(value: str) -> str:
@@ -459,6 +484,33 @@ async def _persist_prose_or_segments(
     }
 
 
+def _estimate_media_duration_ms(filename: str, raw_bytes: bytes) -> int:
+    """Estimate media duration in ms (exact for PCM WAV, ~128 kbps fallback for MP3/M4A)."""
+    ext = Path(filename).suffix.lower()
+    if ext == ".wav":
+        try:
+            import wave
+
+            with wave.open(io.BytesIO(raw_bytes), "rb") as wf:
+                frames = wf.getnframes()
+                rate = wf.getframerate() or 1
+                return max(1000, int((frames / rate) * 1000))
+        except Exception:
+            pass
+    # Rough 128 kbps (~16 KB/sec) estimate for compressed audio/video
+    est_sec = max(10, int(len(raw_bytes) / 16_000))
+    return est_sec * 1000
+
+
+def _step(stage: str, status: str, message: str) -> dict[str, Any]:
+    return {
+        "stage": stage,
+        "status": status,
+        "message": message,
+        "at": datetime.now(UTC).isoformat(),
+    }
+
+
 def _record_job(
     source_type: str,
     format_id: str,
@@ -466,7 +518,18 @@ def _record_job(
     result: dict[str, Any],
     status: str = "completed",
     note: str = "",
+    pipeline_steps: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    steps = pipeline_steps or [
+        _step("ingest", status, note or f"Processed {label} as {format_id.upper()}."),
+        _step(
+            "db_persist",
+            "ok",
+            f"Saved {result.get('talks_created', 0)} talk(s), "
+            f"{result.get('segments_created', 0)} segment(s), "
+            f"{result.get('quotes_created', 0)} quote(s).",
+        ),
+    ]
     job = {
         "id": f"ing_{uuid.uuid4().hex[:10]}",
         "source_type": source_type,
@@ -474,11 +537,13 @@ def _record_job(
         "label": label,
         "status": status,
         "note": note,
+        "pipeline_steps": steps,
         "created_at": datetime.now(UTC).isoformat(),
         **result,
     }
     _INGESTION_JOBS.insert(0, job)
     del _INGESTION_JOBS[50:]
+    _save_persisted_jobs(_INGESTION_JOBS)
     return job
 
 
@@ -581,51 +646,103 @@ async def ingest_uploaded_file(
         opts.talk_title = stem or "Uploaded Discourse"
 
     if ext in AUDIO_EXTENSIONS or ext in VIDEO_EXTENSIONS:
+        steps: list[dict[str, Any]] = [
+            _step("validate", "ok", f"Validated {filename} ({len(raw_bytes) // 1024} KB, {ext}).")
+        ]
         safe_name = _safe_storage_filename(filename)
         cfg = settings or get_settings()
+        content_type = mimetypes.guess_type(filename)[0] or (
+            "audio/mpeg" if ext in AUDIO_EXTENSIONS else "video/mp4"
+        )
         stored = await store_media_object(
             safe_name,
             raw_bytes,
-            "audio/mpeg" if ext in AUDIO_EXTENSIONS else "video/mp4",
+            content_type,
             cfg,
             storage_target=storage_target,
         )
         media_url = stored["url"]
+        steps.append(
+            _step("storage_upload", "ok", f"Uploaded media to {stored['backend']}: {media_url}")
+        )
         if ext in AUDIO_EXTENSIONS:
             opts.audio_url = media_url
             fmt_id = "audio"
         else:
             opts.video_url = media_url
             fmt_id = "video"
-        placeholder_seg = [
-            {
-                "start_ms": 0,
-                "end_ms": 60_000,
-                "text": opts.summary
-                or f"Media file '{filename}' uploaded ({len(raw_bytes) // 1024} KB) to {stored['backend']}. Ready for playback and search.",
-            }
-        ]
-        result = await _persist_prose_or_segments(db, placeholder_seg, opts, filename)
-        return _record_job("file", fmt_id, filename, result, note=f"Stored ({stored['backend']}): {media_url}")
 
+        est_duration_ms = _estimate_media_duration_ms(filename, raw_bytes)
+        transcript_text = (opts.transcript or "").strip()
+        if transcript_text:
+            segs = _chunk_text_to_segments(transcript_text)
+            steps.append(
+                _step(
+                    "segmentation",
+                    "ok",
+                    f"Segmented attached transcript into {len(segs)} timed segment(s).",
+                )
+            )
+            result = await _persist_prose_or_segments(db, segs, opts, filename)
+            steps.append(
+                _step(
+                    "quote_extraction",
+                    "ok",
+                    f"Extracted {result['quotes_created']} quote(s) from attached transcript.",
+                )
+            )
+            note = f"Stored ({stored['backend']}): {media_url} · transcript indexed"
+        else:
+            # Do NOT fabricate a placeholder segment or extract fake quotes from an untranscribed media file.
+            saved_extract_flag = opts.extract_quotes
+            opts.extract_quotes = False
+            result = await _persist_prose_or_segments(db, [], opts, filename)
+            opts.extract_quotes = saved_extract_flag
+            # Update estimated duration & keep talk immediately playable
+            talk_obj = await db.get(Talk, result["talk_id"])
+            if talk_obj:
+                talk_obj.duration_sec = max(10, int(est_duration_ms / 1000))
+                talk_obj.transcript_status = "pending"
+                await db.commit()
+            steps.append(
+                _step(
+                    "transcription",
+                    "pending",
+                    "No transcript attached yet; skipped fake placeholder segment/quote generation. "
+                    "Media is immediately playable for all users. Attach an .srt/.txt transcript to index quotes.",
+                )
+            )
+            note = f"Stored ({stored['backend']}): {media_url} · playable (transcript pending)"
+
+        steps.append(
+            _step(
+                "db_persist",
+                "ok",
+                f"Persisted talk={result['talk_id']} ({result['segments_created']} segments, {result['quotes_created']} quotes).",
+            )
+        )
+        return _record_job("file", fmt_id, filename, result, note=note, pipeline_steps=steps)
+
+    doc_steps: list[dict[str, Any]] = [
+        _step("validate", "ok", f"Validated document {filename} ({len(raw_bytes) // 1024} KB, {ext or '.txt'}).")
+    ]
     archived = await _archive_document_to_storage(filename, raw_bytes, settings, storage_target)
-    archive_note = f"Archived ({archived['backend']}): {archived['url']}" if archived else ""
+    archive_note = ""
+    if archived:
+        archive_note = f"Archived ({archived['backend']}): {archived['url']}"
+        doc_steps.append(_step("storage_upload", "ok", archive_note))
+    else:
+        doc_steps.append(
+            _step("storage_upload", "skipped", "Stored text in DB only (no S3 archive requested or configured).")
+        )
 
     if ext == ".docx":
         text = _extract_docx_text(raw_bytes)
         job = await ingest_text_content(db, text, "txt", opts, source_label=filename)
-        if archive_note:
-            job["note"] = archive_note
-        return job
-
-    if ext == ".epub":
+    elif ext == ".epub":
         text = _extract_epub_text(raw_bytes)
         job = await ingest_text_content(db, text, "txt", opts, source_label=filename)
-        if archive_note:
-            job["note"] = archive_note
-        return job
-
-    if ext == ".pdf":
+    elif ext == ".pdf":
         text = _extract_pdf_text(raw_bytes)
         if not text:
             text = (
@@ -633,27 +750,48 @@ async def ingest_uploaded_file(
                 "Install pypdf on the API host for full automatic page text extraction."
             )
         job = await ingest_text_content(db, text, "txt", opts, source_label=filename)
-        if archive_note:
-            job["note"] = archive_note
-        return job
+    else:
+        decoded = raw_bytes.decode("utf-8", errors="replace")
+        fmt_map = {
+            ".json": "json",
+            ".jsonl": "jsonl",
+            ".csv": "csv",
+            ".tsv": "tsv",
+            ".srt": "srt",
+            ".vtt": "vtt",
+            ".html": "html",
+            ".htm": "html",
+            ".md": "md",
+            ".markdown": "md",
+        }
+        fmt_id = fmt_map.get(ext, "txt")
+        job = await ingest_text_content(db, decoded, fmt_id, opts, source_label=filename)
 
-    decoded = raw_bytes.decode("utf-8", errors="replace")
-    fmt_map = {
-        ".json": "json",
-        ".jsonl": "jsonl",
-        ".csv": "csv",
-        ".tsv": "tsv",
-        ".srt": "srt",
-        ".vtt": "vtt",
-        ".html": "html",
-        ".htm": "html",
-        ".md": "md",
-        ".markdown": "md",
-    }
-    fmt_id = fmt_map.get(ext, "txt")
-    job = await ingest_text_content(db, decoded, fmt_id, opts, source_label=filename)
+    doc_steps.append(
+        _step(
+            "segmentation",
+            "ok",
+            f"Split content into {job.get('segments_created', 0)} timed segment(s) (~180 words each).",
+        )
+    )
+    doc_steps.append(
+        _step(
+            "quote_extraction",
+            "ok",
+            f"Extracted {job.get('quotes_created', 0)} clean quote(s) (citations/URLs stripped).",
+        )
+    )
+    doc_steps.append(
+        _step(
+            "tts_readiness",
+            "pending",
+            "Ready for Kokoro-82M HD audio synthesis on first play or via 'Generate Kokoro HD Audio'.",
+        )
+    )
+    job["pipeline_steps"] = doc_steps
     if archive_note:
         job["note"] = archive_note
+    _save_persisted_jobs(_INGESTION_JOBS)
     return job
 
 
