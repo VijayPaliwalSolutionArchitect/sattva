@@ -10,6 +10,7 @@ import { HomePage } from '@/pages/HomePage';
 import { JournalPage } from '@/pages/JournalPage';
 import { MeditationsPage } from '@/pages/MeditationsPage';
 import { PathsPage } from '@/pages/PathsPage';
+import { PrivacyPage } from '@/pages/PrivacyPage';
 import { RadioPage } from '@/pages/RadioPage';
 import { ReadingRoomPage } from '@/pages/ReadingRoomPage';
 import { SavedPage } from '@/pages/SavedPage';
@@ -79,6 +80,7 @@ export function App() {
             <Route path="/saved" element={<SavedPage />} />
             <Route path="/ask" element={<AskPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/admin/*" element={<AdminPage />} />
           </Routes>

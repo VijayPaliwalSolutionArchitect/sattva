@@ -22,6 +22,11 @@ export default function RootLayout() {
           }}
         >
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="meditations" />
+          <Stack.Screen name="radio" />
+          <Stack.Screen name="paths" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="talk/[id]" />
         </Stack>
       </QueryClientProvider>
     </SafeAreaProvider>

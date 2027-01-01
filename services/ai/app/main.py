@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.application.orchestrator import stream_companion_response
 from app.core.config import AiSidecarSettings, get_ai_settings
+from app.infrastructure.retriever import get_rag_stats
 
 _engine: AsyncEngine | None = None
 _factory: async_sessionmaker[AsyncSession] | None = None
@@ -81,6 +82,15 @@ def create_ai_app(settings: AiSidecarSettings | None = None) -> FastAPI:
             "service": "sattva-ai",
             "version": cfg.app_version,
             "llm_configured": bool(cfg.llm_api_key),
+        }
+
+    @app.get("/api/v1/rag/status", tags=["System"])
+    async def rag_status(db: AsyncSession = Depends(get_ai_db)) -> dict:
+        stats = await get_rag_stats(db)
+        return {
+            "status": "indexed",
+            "engine": "local-bm25-crosslingual",
+            **stats,
         }
 
     @app.post("/api/v1/ask", tags=["Companion"])

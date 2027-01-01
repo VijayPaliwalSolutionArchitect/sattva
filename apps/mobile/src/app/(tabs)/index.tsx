@@ -15,7 +15,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react-native';
-import { Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FadeInCard } from '@/components/FadeInCard';
 import { MOBILE_MEDITATIONS, MOBILE_QUOTES, MOBILE_RADIO_CHANNELS, MOBILE_TALKS } from '@/data/corpus';
@@ -74,11 +74,17 @@ export default function HomeScreen() {
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         {/* Top Header */}
         <View style={styles.header}>
-          <View>
-            <Text style={[styles.eyebrow, { color: c.accentLight }]}>GOOD DAY · SATTVA</Text>
-            <Text style={[styles.title, { color: c.textPrimary }]}>
-              Sattva<Text style={{ color: c.accentPrimary }}>.</Text>
-            </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Image
+              source={require('../../../assets/icon.png')}
+              style={[styles.brandIcon, { borderColor: c.borderSubtle }]}
+            />
+            <View>
+              <Text style={[styles.eyebrow, { color: c.accentLight }]}>OSHO WISDOM · FREE FOR ALL</Text>
+              <Text style={[styles.title, { color: c.textPrimary }]}>
+                Sattva<Text style={{ color: c.accentPrimary }}>.</Text>
+              </Text>
+            </View>
           </View>
           <View style={styles.headerActions}>
             <Pressable
@@ -105,6 +111,24 @@ export default function HomeScreen() {
             </Pressable>
           </View>
         </View>
+
+        {/* Live Sanctuary Stats Strip */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statsRow}>
+          {[
+            { value: '100+', label: 'Verified Quotes' },
+            { value: '40', label: 'Themes' },
+            { value: '7', label: 'Languages' },
+            { value: '3', label: 'Radio Channels' },
+          ].map((stat) => (
+            <View
+              key={stat.label}
+              style={[styles.statPill, { backgroundColor: c.bgSurface, borderColor: c.borderSubtle }]}
+            >
+              <Text style={{ color: c.accentLight, fontSize: 13, fontWeight: '700' }}>{stat.value}</Text>
+              <Text style={{ color: c.textSecondary, fontSize: 11 }}>{stat.label}</Text>
+            </View>
+          ))}
+        </ScrollView>
 
         {/* Mood Check-In Pills */}
         <FadeInCard delay={40} style={{ backgroundColor: c.bgSurface, borderColor: c.borderSubtle }}>
@@ -174,7 +198,7 @@ export default function HomeScreen() {
         {/* Today's Talk */}
         <FadeInCard
           delay={120}
-          onPress={() => router.push('/(tabs)/corpus')}
+          onPress={() => router.push(`/talk/${dailyTalk?.id ?? 'talk-art-of-dying'}`)}
           style={{ backgroundColor: c.bgSurface, borderColor: c.borderSubtle }}
         >
           <View style={styles.between}>
@@ -190,11 +214,11 @@ export default function HomeScreen() {
           </Text>
         </FadeInCard>
 
-        {/* Bento Row: Meditate + Streak */}
+        {/* Bento Row: Meditate + Radio */}
         <View style={styles.row}>
           <FadeInCard
             delay={160}
-            onPress={() => setMeditateOpen(true)}
+            onPress={() => router.push('/meditations')}
             style={[styles.half, { backgroundColor: c.bgSurface, borderColor: c.borderSubtle }]}
           >
             <Compass color={c.accentLight} size={20} />
@@ -205,7 +229,7 @@ export default function HomeScreen() {
 
           <FadeInCard
             delay={200}
-            onPress={() => setRadioOpen(true)}
+            onPress={() => router.push('/radio')}
             style={[styles.half, { backgroundColor: c.bgSurface, borderColor: c.borderSubtle }]}
           >
             <Radio color={c.accentLight} size={20} />
@@ -218,7 +242,11 @@ export default function HomeScreen() {
         </View>
 
         {/* 7-Day Path Progress */}
-        <FadeInCard delay={240} style={{ backgroundColor: c.bgSurface, borderColor: c.borderSubtle }}>
+        <FadeInCard
+          delay={240}
+          onPress={() => router.push('/paths')}
+          style={{ backgroundColor: c.bgSurface, borderColor: c.borderSubtle }}
+        >
           <View style={styles.between}>
             <Text style={[styles.eyebrow, { color: c.accentLight }]}>SATTVA PATHS · 7 DAYS BEYOND FEAR</Text>
             <Flame color={c.accentLight} size={16} />
@@ -263,7 +291,7 @@ export default function HomeScreen() {
           {talks.slice(0, 3).map((item) => (
             <Pressable
               key={item.id}
-              onPress={() => router.push('/(tabs)/corpus')}
+              onPress={() => router.push(`/talk/${item.id}`)}
               style={[styles.mediaRow, { borderColor: c.borderSubtle }]}
             >
               <View style={{ flex: 1 }}>
@@ -294,9 +322,11 @@ export default function HomeScreen() {
               { title: 'Quote Archive', sub: '100+ quotes across 40 themes', icon: Layers, action: () => { setMenuOpen(false); router.push('/(tabs)/archive'); } },
               { title: 'Corpus & Video Shorts', sub: 'Books, talks & chapters', icon: BookOpen, action: () => { setMenuOpen(false); router.push('/(tabs)/corpus'); } },
               { title: 'Ask Companion', sub: 'Grounded AI Q&A with citations', icon: Sparkles, action: () => { setMenuOpen(false); router.push('/(tabs)/ask'); } },
-              { title: 'Guided Meditations', sub: 'OSHO Dynamic, Kundalini & Vipassana', icon: Compass, action: () => { setMenuOpen(false); setMeditateOpen(true); } },
-              { title: 'Sattva Radio', sub: '3 ambient contemplation channels', icon: Radio, action: () => { setMenuOpen(false); setRadioOpen(true); } },
+              { title: 'Guided Meditations', sub: 'OSHO Dynamic, Kundalini & Timer', icon: Compass, action: () => { setMenuOpen(false); router.push('/meditations'); } },
+              { title: 'Sattva Radio', sub: '3 ambient contemplation channels', icon: Radio, action: () => { setMenuOpen(false); router.push('/radio'); } },
+              { title: 'Sattva Paths', sub: '7 Days Beyond Fear tracker', icon: Flame, action: () => { setMenuOpen(false); router.push('/paths'); } },
               { title: 'Saved & Journal', sub: 'Your bookmarks & private reflections', icon: Bookmark, action: () => { setMenuOpen(false); router.push('/(tabs)/saved'); } },
+              { title: 'App Settings', sub: 'Theme, API endpoints & version', icon: Layers, action: () => { setMenuOpen(false); router.push('/settings'); } },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -385,6 +415,17 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   container: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 115, gap: 14 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  brandIcon: { width: 42, height: 42, borderRadius: 12, borderWidth: 1 },
+  statsRow: { gap: 8, paddingVertical: 2 },
+  statPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 9999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
   headerActions: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   themePill: {
     flexDirection: 'row',

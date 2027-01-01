@@ -18,15 +18,11 @@
       "bundleIdentifier": "app.sattva.wisdom",
       "buildNumber": "1",
       "infoPlist": {
-        "UIBackgroundModes": [
-          "audio"
-        ],
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "app.sattva.wisdom",
-      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0A1626"

@@ -10,7 +10,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -56,6 +56,7 @@ class SattvaSettings(BaseSettings):
             "http://localhost:3000",
             "http://127.0.0.1:3000",
             "http://localhost:8081",
+            "https://sattva.shivamitai.com",
         ]
     )
 
@@ -81,6 +82,15 @@ class SattvaSettings(BaseSettings):
     # Admin Portal Credentials (override in production .env!)
     admin_email: str = "admin@sattva.app"
     admin_password: str = "SattvaAdmin@2026"
+
+    @model_validator(mode="after")
+    def _reject_default_secrets_in_production(self) -> SattvaSettings:
+        if self.env == "production":
+            if "dev-only-change-me" in self.jwt_secret:
+                raise ValueError("SATTVA_JWT_SECRET must be set in production.")
+            if self.admin_password == "SattvaAdmin@2026":
+                raise ValueError("SATTVA_ADMIN_PASSWORD must be rotated in production.")
+        return self
 
 
 @lru_cache(maxsize=1)

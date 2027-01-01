@@ -15,12 +15,17 @@ venv/
 dist/
 build/
 
-# Environment & Secrets
+# Environment, Secrets & Store Signing
 .env
 .env.local
 .env.*.local
 *.pem
 *.key
+*.jks
+*.keystore
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
 *.db
 *.sqlite*
 
