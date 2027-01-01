@@ -72,7 +72,14 @@ class SattvaSettings(BaseSettings):
     enable_video_playback: bool = True
     auto_seed_dev_data: bool = True
 
-    # Object Storage (MinIO / S3-compatible with local /uploads fallback)
+    # Object Storage (HostAsia S3, MinIO / S3-compatible, with local /uploads fallback)
+    storage_default_target: Literal["auto", "hostasia", "minio", "local"] = "auto"
+    hostasia_s3_endpoint: str = "https://s3.hostasia.in"
+    hostasia_s3_access_key: str = ""
+    hostasia_s3_secret_key: str = ""
+    hostasia_s3_bucket: str = "sattva-media"
+    hostasia_s3_region: str = "in-east-1"
+
     minio_endpoint: str = ""
     minio_access_key: str = "minioadmin"
     minio_secret_key: str = "minioadmin"

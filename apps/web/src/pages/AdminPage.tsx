@@ -44,6 +44,10 @@ interface AdminOverview {
     minio_configured?: boolean;
     minio_endpoint?: string;
     minio_bucket?: string;
+    hostasia_configured?: boolean;
+    hostasia_endpoint?: string;
+    hostasia_bucket?: string;
+    hostasia_region?: string;
   };
   counts: {
     works: number;
@@ -178,7 +182,8 @@ export function AdminPage() {
   const [themesRaw, setThemesRaw] = useState('meditation, awareness, silence');
   const [summary, setSummary] = useState('');
   const [extractQuotes, setExtractQuotes] = useState(true);
-  const [storageTarget, setStorageTarget] = useState<'auto' | 'local'>('auto');
+  const [storageTarget, setStorageTarget] = useState<'auto' | 'hostasia' | 'minio' | 'local'>('auto');
+  const [storageTestMsg, setStorageTestMsg] = useState<string | null>(null);
   const [ingesting, setIngesting] = useState(false);
   const [ingestResult, setIngestResult] = useState<IngestionJob | null>(null);
   const [ingestError, setIngestError] = useState<string | null>(null);
@@ -1004,10 +1009,14 @@ export function AdminPage() {
                     <span>Media Target:</span>
                     <select
                       value={storageTarget}
-                      onChange={(e) => setStorageTarget(e.target.value as 'auto' | 'local')}
+                      onChange={(e) =>
+                        setStorageTarget(e.target.value as 'auto' | 'hostasia' | 'minio' | 'local')
+                      }
                       className="rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-2 py-1 text-xs focus:border-azure-500 focus:outline-none"
                     >
-                      <option value="auto">Auto (MinIO S3 if set, else Local)</option>
+                      <option value="auto">Auto (HostAsia S3 → MinIO → Local)</option>
+                      <option value="hostasia">HostAsia Object Storage (s3.hostasia.in)</option>
+                      <option value="minio">MinIO S3</option>
                       <option value="local">Local /uploads/media</option>
                     </select>
                   </label>
@@ -1521,6 +1530,14 @@ export function AdminPage() {
                 <dd className="font-mono">/uploads/media</dd>
               </div>
               <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
+                <dt className="text-[var(--sattva-text-muted)]">HostAsia S3 Bucket</dt>
+                <dd className="font-mono">
+                  {overview.infrastructure.hostasia_endpoint || 'https://s3.hostasia.in'} /{' '}
+                  {overview.infrastructure.hostasia_bucket || 'sattva-media'} (
+                  {overview.infrastructure.hostasia_configured ? 'Keys Set' : 'Not Configured'})
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--sattva-border-subtle)] pb-2">
                 <dt className="text-[var(--sattva-text-muted)]">MinIO / S3 Storage</dt>
                 <dd className="font-mono">
                   {overview.infrastructure.minio_endpoint || 'Local fallback'} (
@@ -1533,7 +1550,36 @@ export function AdminPage() {
               </div>
             </dl>
 
+            {storageTestMsg && (
+              <div className="mt-4 rounded-xl border border-azure-400/30 bg-azure-500/10 px-3.5 py-2 text-xs text-azure-200">
+                {storageTestMsg}
+              </div>
+            )}
+
             <div className="mt-6 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!adminToken) return;
+                  setStorageTestMsg('Testing HostAsia S3 connection...');
+                  const res = await fetch(
+                    `${webConfig.apiBaseUrl}/api/v1/admin/storage/test?provider=hostasia`,
+                    {
+                      method: 'POST',
+                      headers: { Authorization: `Bearer ${adminToken}` },
+                    }
+                  );
+                  const data = (await res.json()) as { ok?: boolean; detail?: string };
+                  setStorageTestMsg(
+                    data.ok
+                      ? `HostAsia S3 Ready: ${data.detail}`
+                      : `HostAsia S3 Check: ${data.detail || 'Failed'}`
+                  );
+                }}
+                className="rounded-full border border-azure-400/50 bg-azure-500/15 px-4 py-2 text-xs font-semibold text-azure-200 hover:bg-azure-500/25"
+              >
+                Test HostAsia S3
+              </button>
               <button
                 type="button"
                 onClick={() => navigate('/admin/ingest')}

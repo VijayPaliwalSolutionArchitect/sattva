@@ -5,9 +5,11 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.content_service import ContentService
+from app.application.tts_service import get_or_generate_talk_tts
 from app.application.schemas import (
     ContentReportCreateDTO,
     CursorPageDTO,
@@ -101,6 +103,22 @@ async def get_talk_segments(
     db: AsyncSession = Depends(get_db),
 ) -> list[SegmentDTO]:
     return await ContentService(db).get_talk_segments(talk_id)
+
+
+@router.get("/talks/{talk_id}/tts")
+async def get_talk_tts_audio(
+    talk_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    wav_path = await get_or_generate_talk_tts(db, talk_id)
+    if not wav_path:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Kokoro local TTS engine not installed on API host; use browser TTS fallback."
+            },
+        )
+    return FileResponse(path=str(wav_path), media_type="audio/wav", filename=f"{talk_id}.wav")
 
 
 @router.get("/works", response_model=CursorPageDTO)

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections import defaultdict, deque
 from collections.abc import AsyncGenerator
-
+from time import monotonic
 from typing import Literal
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -59,6 +60,22 @@ class RateMessageDTO(BaseModel):
     rating: int = Field(ge=-1, le=1)
 
 
+_ASK_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _enforce_ask_rate_limit(client_ip: str, limit_per_hour: int) -> None:
+    now = monotonic()
+    window = _ASK_RATE_BUCKETS[client_ip]
+    while window and now - window[0] > 3600.0:
+        window.popleft()
+    if len(window) >= limit_per_hour:
+        raise HTTPException(
+            status_code=429,
+            detail="Companion rate limit reached. Please pause and try again shortly.",
+        )
+    window.append(now)
+
+
 def create_ai_app(settings: AiSidecarSettings | None = None) -> FastAPI:
     cfg = settings or get_ai_settings()
     app = FastAPI(
@@ -96,8 +113,11 @@ def create_ai_app(settings: AiSidecarSettings | None = None) -> FastAPI:
     @app.post("/api/v1/ask", tags=["Companion"])
     async def ask(
         body: AskRequestDTO,
+        request: Request,
         db: AsyncSession = Depends(get_ai_db),
     ) -> StreamingResponse:
+        client_ip = request.client.host if request.client else "unknown"
+        _enforce_ask_rate_limit(client_ip, cfg.rate_limit_per_hour)
         return StreamingResponse(
             stream_companion_response(
                 db,

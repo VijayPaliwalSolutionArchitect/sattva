@@ -9,6 +9,7 @@ import {
   RotateCw,
   X,
 } from 'lucide-react';
+import { webConfig } from '@/config/env';
 import { useSattvaStore } from '@/store/useSattvaStore';
 
 function formatTime(sec: number): string {
@@ -39,6 +40,30 @@ export function PlayerBar() {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [activeTab, setActiveTab] = useState<'transcript' | 'chapters'>('transcript');
+  const [ttsAudioUrl, setTtsAudioUrl] = useState<string | null>(null);
+
+  // Probe backend Kokoro neural TTS when talk has no audio_url
+  useEffect(() => {
+    let cancelled = false;
+    setTtsAudioUrl(null);
+    if (!activeTalk || activeTalk.audio_url) return;
+
+    fetch(`${webConfig.apiBaseUrl}/api/v1/talks/${activeTalk.id}/tts`, { method: 'GET' })
+      .then((res) => {
+        if (!cancelled && res.ok) {
+          setTtsAudioUrl(`${webConfig.apiBaseUrl}/api/v1/talks/${activeTalk.id}/tts`);
+        }
+      })
+      .catch(() => {
+        // Fallback to browser Web Speech TTS
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTalk]);
+
+  const effectiveAudioUrl = activeTalk?.audio_url || ttsAudioUrl;
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -47,12 +72,12 @@ export function PlayerBar() {
       return;
     }
 
-    if (activeTalk.audio_url && audio) {
+    if (effectiveAudioUrl && audio) {
       window.speechSynthesis?.cancel();
       audio.playbackRate = playbackRate;
       if (isPlaying) {
         audio.play().catch(() => {
-          // Browser autoplay policy fallback — keep visual timer active
+          // Browser autoplay policy fallback
         });
       } else {
         audio.pause();
@@ -60,25 +85,48 @@ export function PlayerBar() {
       return;
     }
 
-    // Text-to-Speech synthesis when talk has no audio_url (e.g. text/book/doc ingestion)
+    // Browser Web Speech TTS fallback when neither audio_url nor Kokoro WAV is available
     if (!('speechSynthesis' in window)) return;
+    let speakTimer: number | undefined;
+
     if (isPlaying) {
       const spokenText =
         activeSegments.map((s) => s.text).join(' ') || activeTalk.summary || activeTalk.title;
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(spokenText);
-      utterance.lang = activeTalk.language || 'en';
-      utterance.rate = Math.min(2.0, Math.max(0.75, playbackRate));
-      utterance.onend = () => setIsPlaying(false);
-      utterance.onerror = () => setIsPlaying(false);
-      window.speechSynthesis.speak(utterance);
+
+      // Delay 60ms so Chromium cancel() doesn't abort the new utterance
+      speakTimer = window.setTimeout(() => {
+        const sentences = spokenText
+          .split(/(?<=[.!?।])\s+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const chunks = sentences.length > 0 ? sentences : [spokenText];
+        const voices = window.speechSynthesis.getVoices();
+        const langPrefix = (activeTalk.language || 'en').slice(0, 2).toLowerCase();
+        const preferredVoice =
+          voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix)) || voices[0];
+
+        chunks.forEach((chunk, index) => {
+          const utterance = new SpeechSynthesisUtterance(chunk);
+          utterance.lang = activeTalk.language || 'en';
+          if (preferredVoice) utterance.voice = preferredVoice;
+          utterance.rate = Math.min(2.0, Math.max(0.75, playbackRate));
+          if (index === chunks.length - 1) {
+            utterance.onend = () => setIsPlaying(false);
+          }
+          utterance.onerror = () => setIsPlaying(false);
+          window.speechSynthesis.speak(utterance);
+        });
+      }, 60);
     } else {
       window.speechSynthesis.cancel();
     }
+
     return () => {
+      if (speakTimer) window.clearTimeout(speakTimer);
       window.speechSynthesis?.cancel();
     };
-  }, [activeTalk, activeSegments, isPlaying, playbackRate, setIsPlaying]);
+  }, [activeTalk, activeSegments, effectiveAudioUrl, isPlaying, playbackRate, setIsPlaying]);
 
   // Fallback timer tick when remote audio stream isn't loaded
   useEffect(() => {
@@ -118,10 +166,10 @@ export function PlayerBar() {
 
   return (
     <>
-      {activeTalk.audio_url && (
+      {effectiveAudioUrl && (
         <audio
           ref={audioRef}
-          src={activeTalk.audio_url}
+          src={effectiveAudioUrl}
           preload="metadata"
           onEnded={() => setIsPlaying(false)}
         />

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.schemas import (
@@ -22,10 +23,31 @@ from app.application.schemas import (
 )
 from app.application.user_service import UserService
 from app.core.config import SattvaSettings, get_settings
+from app.core.exceptions import NotFoundError
+from app.core.security import create_token_pair, decode_refresh_token
+from app.infrastructure.db.models import User
 from app.infrastructure.db.session import get_db
 from app.presentation.dependencies import get_current_user_id
 
 router = APIRouter(tags=["User & Saves"])
+
+
+class RefreshTokenDTO(BaseModel):
+    refresh_token: str = Field(min_length=16)
+
+
+@router.post("/auth/refresh", response_model=TokenResponseDTO)
+async def refresh_tokens(
+    body: RefreshTokenDTO,
+    db: AsyncSession = Depends(get_db),
+    settings: SattvaSettings = Depends(get_settings),
+) -> TokenResponseDTO:
+    sub = decode_refresh_token(body.refresh_token, settings)
+    if not sub.startswith("admin:"):
+        user = await db.get(User, sub)
+        if not user:
+            raise NotFoundError("User", sub)
+    return TokenResponseDTO(**create_token_pair(sub, settings))
 
 
 @router.post("/auth/guest", response_model=TokenResponseDTO)
@@ -186,3 +208,34 @@ async def log_meditation(
         technique_id=technique_id,
         duration_sec=body.duration_sec,
     )
+
+
+@router.get("/me/export")
+async def export_my_data(
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+    settings: SattvaSettings = Depends(get_settings),
+) -> dict:
+    """Export user profile, collections, and saved items (DPDP data portability)."""
+    svc = UserService(db, settings)
+    profile = await svc.get_profile(user_id)
+    collections = await svc.list_collections(user_id)
+    saved = await svc.list_saved(user_id)
+    return {
+        "profile": profile.model_dump(),
+        "collections": [c.model_dump() for c in collections],
+        "saved_items": [s.model_dump() for s in saved],
+    }
+
+
+@router.delete("/me", status_code=204)
+async def delete_my_account(
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Permanently delete user account and cascade all collections, saves, and logs."""
+    user = await db.get(User, user_id)
+    if not user:
+        raise NotFoundError("User", user_id)
+    await db.delete(user)
+    await db.commit()

@@ -504,7 +504,7 @@ async def ingest_uploaded_file(
             raw_bytes,
             "audio/mpeg" if ext in AUDIO_EXTENSIONS else "video/mp4",
             cfg,
-            prefer_minio=(storage_target != "local"),
+            storage_target=storage_target,
         )
         media_url = stored["url"]
         if ext in AUDIO_EXTENSIONS:

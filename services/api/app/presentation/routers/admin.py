@@ -102,6 +102,12 @@ async def admin_overview(
             "minio_configured": bool(settings.minio_endpoint.strip()),
             "minio_endpoint": settings.minio_endpoint or "Local /uploads/media (MinIO optional)",
             "minio_bucket": settings.minio_bucket,
+            "hostasia_configured": bool(
+                settings.hostasia_s3_access_key and settings.hostasia_s3_secret_key
+            ),
+            "hostasia_endpoint": settings.hostasia_s3_endpoint,
+            "hostasia_bucket": settings.hostasia_s3_bucket,
+            "hostasia_region": settings.hostasia_s3_region,
         },
         "counts": {
             "works": works_count,
@@ -224,6 +230,9 @@ async def admin_ingest_url(
         ) from exc
 
 
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB upload cap
+
+
 @router.post("/ingest/file")
 async def admin_ingest_file(
     file: UploadFile = File(...),
@@ -248,6 +257,13 @@ async def admin_ingest_file(
             code="INGESTION_422",
             title="Empty file",
             detail="Uploaded file is empty.",
+        )
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise SattvaAppError(
+            status_code=413,
+            code="PAYLOAD_TOO_LARGE_413",
+            title="File too large",
+            detail="Uploaded file exceeds the 50 MB limit.",
         )
     theme_list = [t.strip() for t in themes.split(",") if t.strip()]
     opts = IngestOptions(
@@ -557,6 +573,18 @@ async def expand_seed_admin(
     from app.infrastructure.db.seed import ensure_expanded_media_seed
 
     return await ensure_expanded_media_seed(db)
+
+
+@router.post("/storage/test")
+async def test_storage_admin(
+    provider: Literal["hostasia", "minio"] = "hostasia",
+    user_id: str = Depends(get_current_user_id),
+    settings: SattvaSettings = Depends(get_settings),
+) -> dict:
+    _require_admin(user_id)
+    from app.infrastructure.storage.media_store import test_s3_connection
+
+    return await test_s3_connection(settings, provider=provider)
 
 
 @router.patch("/reports/{report_id}")

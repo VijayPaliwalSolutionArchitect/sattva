@@ -139,3 +139,26 @@ async def test_media_upload_public_availability_and_user_auth(client: AsyncClien
     assert public_talk.status_code == 200
     assert public_talk.json()["title"] == "E2E Uploaded Audio Talk"
     assert public_talk.json()["audio_url"].startswith("/uploads/media/")
+
+    # 3. Non-admin user cannot access admin routes
+    forbidden = await client.get(
+        "/api/v1/admin/overview", headers={"Authorization": f"Bearer {user_token}"}
+    )
+    assert forbidden.status_code == 401
+
+    # 4. Refresh token rotation & DPDP export + erasure
+    refresh_token = guest.json()["refresh_token"]
+    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+    assert refreshed.status_code == 200
+    new_access = refreshed.json()["access_token"]
+
+    exported = await client.get(
+        "/api/v1/me/export", headers={"Authorization": f"Bearer {new_access}"}
+    )
+    assert exported.status_code == 200
+    assert "profile" in exported.json()
+
+    deleted = await client.delete(
+        "/api/v1/me", headers={"Authorization": f"Bearer {new_access}"}
+    )
+    assert deleted.status_code == 204

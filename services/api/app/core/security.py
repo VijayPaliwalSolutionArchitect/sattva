@@ -75,3 +75,20 @@ def decode_access_token(token: str, settings: SattvaSettings) -> str:
     if payload.get("type") != "access":
         raise UnauthorizedError("Invalid token type.")
     return str(payload["sub"])
+
+
+def decode_refresh_token(token: str, settings: SattvaSettings) -> str:
+    """Validate a refresh JWT strictly and return the user_id subject."""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+            options={"require": ["sub", "exp", "type"]},
+        )
+    except jwt.PyJWTError as exc:
+        raise UnauthorizedError("Invalid or expired refresh token.") from exc
+
+    if payload.get("type") != "refresh":
+        raise UnauthorizedError("Invalid refresh token type.")
+    return str(payload["sub"])

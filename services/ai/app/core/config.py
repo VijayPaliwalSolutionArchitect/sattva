@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -66,8 +66,15 @@ class AiSidecarSettings(BaseSettings):
             "http://localhost:3000",
             "http://127.0.0.1:3000",
             "http://localhost:8081",
+            "https://sattva.shivamitai.com",
         ]
     )
+
+    @model_validator(mode="after")
+    def _reject_default_secret_in_production(self) -> AiSidecarSettings:
+        if self.env == "production" and "dev-only-change-me" in self.jwt_secret:
+            raise ValueError("SATTVA_AI_JWT_SECRET must be rotated in production.")
+        return self
 
 
 @lru_cache(maxsize=1)
