@@ -86,6 +86,7 @@ export function PlayerBar() {
   const [ttsProbeDoneForId, setTtsProbeDoneForId] = useState<string | null>(null);
   const [ttsStatus, setTtsStatus] = useState<'idle' | 'loading' | 'ready' | 'fallback'>('idle');
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [audioDurationSec, setAudioDurationSec] = useState<number | null>(null);
 
   const activeTalkId = activeTalk?.id ?? null;
   const rawTalkAudioUrl = activeTalk?.audio_url ?? null;
@@ -107,6 +108,7 @@ export function PlayerBar() {
     let cancelled = false;
     setTtsAudioUrl(null);
     setAudioError(null);
+    setAudioDurationSec(null);
     if (!activeTalkId || activeTalkAudioUrl) {
       setTtsProbeDoneForId(activeTalkId);
       setTtsStatus(activeTalkAudioUrl ? 'ready' : 'idle');
@@ -236,25 +238,32 @@ export function PlayerBar() {
     if (!activeTalkId || !isPlaying) return;
     const id = window.setInterval(() => {
       const audio = audioRef.current;
-      if (audio && !audio.paused && audio.duration) {
+      if (audio && !audio.paused && Number.isFinite(audio.duration) && audio.duration > 0) {
+        setAudioDurationSec(audio.duration);
         setCurrentTimeSec(audio.currentTime);
-      } else {
-        setCurrentTimeSec(Math.min(activeTalkDuration, currentTimeRef.current + playbackRate));
+      } else if (!effectiveAudioUrl) {
+        setCurrentTimeSec(
+          Math.min(audioDurationSec ?? activeTalkDuration, currentTimeRef.current + playbackRate)
+        );
       }
-    }, 1000);
+    }, 500);
     return () => window.clearInterval(id);
-  }, [activeTalkId, activeTalkDuration, isPlaying, playbackRate, setCurrentTimeSec]);
+  }, [activeTalkId, activeTalkDuration, audioDurationSec, effectiveAudioUrl, isPlaying, playbackRate, setCurrentTimeSec]);
 
   if (!activeTalk) return null;
 
   const isSaved = savedTalkIds.includes(activeTalk.id);
+  const effectiveDurationSec =
+    audioDurationSec && audioDurationSec > 0
+      ? audioDurationSec
+      : Math.max(1, activeTalk.duration_sec);
   const progressPct =
-    activeTalk.duration_sec > 0
-      ? Math.min(100, (currentTimeSec / activeTalk.duration_sec) * 100)
+    effectiveDurationSec > 0
+      ? Math.min(100, (currentTimeSec / effectiveDurationSec) * 100)
       : 0;
 
   const seekTo = (sec: number) => {
-    const clamped = Math.max(0, Math.min(activeTalk.duration_sec, sec));
+    const clamped = Math.max(0, Math.min(effectiveDurationSec, sec));
     setCurrentTimeSec(clamped);
     if (audioRef.current) {
       audioRef.current.currentTime = clamped;
@@ -274,6 +283,23 @@ export function PlayerBar() {
           ref={audioRef}
           src={effectiveAudioUrl}
           preload="auto"
+          onLoadedMetadata={(e) => {
+            const dur = e.currentTarget.duration;
+            if (Number.isFinite(dur) && dur > 0) {
+              setAudioDurationSec(dur);
+            }
+          }}
+          onDurationChange={(e) => {
+            const dur = e.currentTarget.duration;
+            if (Number.isFinite(dur) && dur > 0) {
+              setAudioDurationSec(dur);
+            }
+          }}
+          onTimeUpdate={(e) => {
+            if (!e.currentTarget.paused) {
+              setCurrentTimeSec(e.currentTarget.currentTime);
+            }
+          }}
           onCanPlay={() => {
             setAudioError(null);
             if (isPlaying && audioRef.current?.paused) {
@@ -336,7 +362,7 @@ export function PlayerBar() {
               </h2>
               <p className="mt-1 text-sm text-[var(--sattva-text-muted)]">
                 {activeTalk.work_title ?? 'OSHO Discourses'} ·{' '}
-                {activeTalk.recorded_on?.slice(0, 4) ?? '1984'}
+                {activeTalk.recorded_on?.slice(0, 4) ?? 'Archive'}
               </p>
 
               {/* Scrubber */}
@@ -345,8 +371,8 @@ export function PlayerBar() {
                   type="range"
                   aria-label="Seek audio position"
                   min={0}
-                  max={activeTalk.duration_sec}
-                  value={currentTimeSec}
+                  max={effectiveDurationSec}
+                  value={Math.min(currentTimeSec, effectiveDurationSec)}
                   onChange={(e) => seekTo(Number(e.target.value))}
                   className="h-1.5 w-full cursor-pointer accent-azure-500"
                 />
@@ -359,7 +385,7 @@ export function PlayerBar() {
                   >
                     {playbackRate}x
                   </button>
-                  <span>-{formatTime(activeTalk.duration_sec - currentTimeSec)}</span>
+                  <span>-{formatTime(Math.max(0, effectiveDurationSec - currentTimeSec))}</span>
                 </div>
               </div>
 
@@ -508,8 +534,8 @@ export function PlayerBar() {
               type="range"
               aria-label="Seek lecture position"
               min={0}
-              max={Math.max(1, activeTalk.duration_sec)}
-              value={currentTimeSec}
+              max={Math.max(1, effectiveDurationSec)}
+              value={Math.min(currentTimeSec, effectiveDurationSec)}
               onChange={(e) => seekTo(Number(e.target.value))}
               className="relative z-10 h-3 w-full cursor-pointer appearance-none bg-transparent accent-azure-400 opacity-0 group-hover:opacity-100 focus:opacity-100"
             />
@@ -528,7 +554,7 @@ export function PlayerBar() {
                   {activeTalk.title}
                 </p>
                 <p className="truncate text-xs tabular-nums text-[var(--sattva-text-muted)]">
-                  {formatTime(currentTimeSec)} / {formatTime(activeTalk.duration_sec)}
+                  {formatTime(currentTimeSec)} / {formatTime(effectiveDurationSec)}
                   {ttsStatus === 'loading' && ' · Generating Kokoro voice…'}
                   {ttsStatus === 'ready' && !activeTalkAudioUrl && ' · Kokoro HD'}
                   {ttsStatus === 'fallback' && ' · Browser Voice'}
