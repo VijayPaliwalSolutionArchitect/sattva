@@ -7,6 +7,7 @@ from collections.abc import AsyncGenerator
 from time import monotonic
 from typing import Literal
 
+import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -140,12 +141,47 @@ def create_ai_app(settings: AiSidecarSettings | None = None) -> FastAPI:
             },
         )
 
+    def _require_bearer_user_id(request: Request) -> str:
+        auth_header = request.headers.get("authorization", "")
+        if not auth_header.startswith("Bearer "):
+            raise HTTPException(status_code=401, detail="Authentication required to rate messages.")
+        token = auth_header[7:].strip()
+        try:
+            payload = jwt.decode(
+                token,
+                cfg.jwt_secret,
+                algorithms=[cfg.jwt_algorithm],
+                options={"require": ["sub", "exp", "type"]},
+            )
+        except jwt.PyJWTError as exc:
+            raise HTTPException(status_code=401, detail="Invalid or expired token.") from exc
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type.")
+        return str(payload["sub"])
+
     @app.post("/api/v1/ask/messages/{message_id}/rate", tags=["Companion"])
     async def rate_message(
         message_id: str,
         body: RateMessageDTO,
+        request: Request,
         db: AsyncSession = Depends(get_ai_db),
     ) -> dict[str, str | int]:
+        user_id = _require_bearer_user_id(request)
+        row = (
+            await db.execute(
+                text(
+                    "SELECT m.id, t.user_id FROM chat_messages m "
+                    "JOIN chat_threads t ON t.id = m.thread_id "
+                    "WHERE m.id = :id"
+                ),
+                {"id": message_id},
+            )
+        ).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Message not found.")
+        owner_id = row[1]
+        if owner_id and owner_id != user_id and not user_id.startswith("admin:"):
+            raise HTTPException(status_code=403, detail="Cannot rate another user's message.")
         await db.execute(
             text("UPDATE chat_messages SET rating = :r WHERE id = :id"),
             {"r": body.rating, "id": message_id},

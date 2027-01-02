@@ -1,7 +1,7 @@
 # Sattva — Backend Audit & Production Hardening (`2027-01-02`)
 
 **Scope:** `services/api/app`, `services/ai/app`, `services/tts/app`, `services/ingest/app`  
-**Status:** 10 Concrete Issues Identified · 6 Resolved in This Pass · 4 Queued for Next Sprint  
+**Status:** 10 Concrete Issues Identified · 8 Resolved · 2 Queued (Infra/Next Sprint)  
 **Taxonomy:** `docs/BACKEND_AUDIT_AND_HARDENING_2027-01-02.md` (companion to `01-ARCHITECTURE.md` & `08-ENVIRONMENT-AND-SECRETS.md`)
 
 ---
@@ -15,10 +15,10 @@
 | `SAT-03` | P0 | OTP Brute-Force / Timing | **Fixed** | `services/api/app/application/user_service.py` |
 | `SAT-04` | P0 | Session / Token Revocation | Open (Backlog) | `services/api/app/core/security.py:79-94` |
 | `SAT-05` | P1 | Media Proxy Path Safety | **Fixed** | `services/api/app/presentation/routers/content.py:116` |
-| `SAT-06` | P1 | Unauth Mutation Endpoint | Open (Backlog) | `services/ai/app/main.py:139-149` |
+| `SAT-06` | P1 | Unauth Mutation Endpoint | **Fixed** | `services/ai/app/main.py` |
 | `SAT-07` | P1 | Rate Limiter Memory Leak | **Fixed** | `services/ai/app/main.py:66` |
 | `SAT-08` | P1 | OAuth Audience Fail-Open | **Fixed** | `services/api/app/application/user_service.py:115` |
-| `SAT-09` | P1 | Guest Merge Data Loss | Partial (`auth_provider == "guest"` guarded) | `services/api/app/application/user_service.py` |
+| `SAT-09` | P1 | Guest Merge Data Loss | **Fixed** | `services/api/app/application/user_service.py` |
 | `SAT-10` | P2 | Multi-Worker Job History / Role Claim | Open (Backlog) | `services/api/app/application/ingestion_service.py` |
 
 ---
@@ -46,8 +46,7 @@
 - **Fix Applied:** Added strict path-traversal rejection (`400 Bad Request`). Next step: stream S3 bodies via `StreamingResponse` + `client.stream(...)` and restrict allowed key prefixes.
 
 ### `SAT-06` · P1 · Unauthenticated Chat Message Rating Mutation
-- **Issue:** `POST /api/v1/ask/messages/{message_id}/rate` in `services/ai/app/main.py` accepts anonymous writes to `chat_messages`.
-- **Recommended Next Step:** Require a valid Bearer JWT and verify the message's thread belongs to `user_id`.
+- **Fixed:** `POST /api/v1/ask/messages/{message_id}/rate` in `services/ai/app/main.py` now requires a valid Bearer access JWT, returns `404` if the message does not exist, and enforces thread ownership (`403` for non-owners unless `admin:`).
 
 ### `SAT-07` · P1 · Unbounded In-Memory Rate Limit Buckets
 - **Issue:** `_ASK_RATE_BUCKETS` in `services/ai/app/main.py` grows indefinitely across unique IPs.
@@ -58,8 +57,7 @@
 - **Fix Applied:** Fails closed in `production` when `SATTVA_GOOGLE_CLIENT_ID` is empty.
 
 ### `SAT-09` · P1 · Guest Account Upgrade Safety & Orphaned Saves
-- **Issue:** `verify_email_otp` matched `device_token` without verifying `auth_provider == "guest"`, and when an email account already existed, guest saves weren't merged.
-- **Fix Applied:** Added `User.auth_provider == "guest"` guard on upgrade. Next step: merge guest `Collection` and `SavedItem` records on existing-account login.
+- **Fixed:** Both `verify_email_otp` and `verify_google_oauth` now enforce `User.auth_provider == "guest"` on upgrade, and `_merge_guest_into_user()` reassigns guest `Collection` and `SavedItem` records when logging into an existing email/Google account (deduplicating items in `"Kept"`).
 
 ### `SAT-10` · P2 · Multi-Worker Job History & Prefix-Based Admin Check
 - **Issue:** `uploads/ingestion_jobs.json` has no cross-process lock, and `_require_admin` checks `user_id.startswith("admin:")` instead of a signed `role: "admin"` JWT claim.

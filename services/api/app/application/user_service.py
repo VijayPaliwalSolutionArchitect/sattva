@@ -42,6 +42,50 @@ class UserService:
         self.session = session
         self.settings = settings
 
+    async def _merge_guest_into_user(self, guest_user: User, target_user: User) -> None:
+        """Reassign a guest account's collections and saves into an existing authenticated user."""
+        if guest_user.id == target_user.id:
+            return
+        target_col = await self._ensure_default_collection(target_user.id)
+        guest_cols = list(
+            await self.session.scalars(
+                select(Collection).where(Collection.user_id == guest_user.id)
+            )
+        )
+        for col in guest_cols:
+            if col.name.lower() == "kept":
+                guest_saves = list(
+                    await self.session.scalars(
+                        select(SavedItem).where(
+                            SavedItem.user_id == guest_user.id,
+                            SavedItem.collection_id == col.id,
+                        )
+                    )
+                )
+                for item in guest_saves:
+                    exists = await self.session.scalar(
+                        select(SavedItem.id).where(
+                            SavedItem.user_id == target_user.id,
+                            SavedItem.item_type == item.item_type,
+                            SavedItem.item_id == item.item_id,
+                        )
+                    )
+                    if exists:
+                        await self.session.delete(item)
+                    else:
+                        item.user_id = target_user.id
+                        item.collection_id = target_col.id
+            else:
+                col.user_id = target_user.id
+                col_saves = list(
+                    await self.session.scalars(
+                        select(SavedItem).where(SavedItem.collection_id == col.id)
+                    )
+                )
+                for item in col_saves:
+                    item.user_id = target_user.id
+        guest_user.device_token = None
+
     async def _ensure_default_collection(self, user_id: str) -> Collection:
         existing = await self.session.scalar(
             select(Collection).where(Collection.user_id == user_id).order_by(Collection.position)
@@ -126,7 +170,10 @@ class UserService:
             guest_user = None
             if guest_device_token:
                 guest_user = await self.session.scalar(
-                    select(User).where(User.device_token == guest_device_token)
+                    select(User).where(
+                        User.device_token == guest_device_token,
+                        User.auth_provider == "guest",
+                    )
                 )
             if guest_user:
                 guest_user.email = email
@@ -143,6 +190,16 @@ class UserService:
                 await self.session.flush()
                 await self._ensure_default_collection(user.id)
             await self.session.commit()
+        elif guest_device_token:
+            guest_user = await self.session.scalar(
+                select(User).where(
+                    User.device_token == guest_device_token,
+                    User.auth_provider == "guest",
+                )
+            )
+            if guest_user:
+                await self._merge_guest_into_user(guest_user, user)
+                await self.session.commit()
 
         tokens = create_token_pair(user.id, self.settings)
         return TokenResponseDTO(**tokens)
@@ -213,6 +270,16 @@ class UserService:
                 await self.session.flush()
                 await self._ensure_default_collection(user.id)
             await self.session.commit()
+        elif guest_device_token:
+            guest_user = await self.session.scalar(
+                select(User).where(
+                    User.device_token == guest_device_token,
+                    User.auth_provider == "guest",
+                )
+            )
+            if guest_user:
+                await self._merge_guest_into_user(guest_user, user)
+                await self.session.commit()
 
         tokens = create_token_pair(user.id, self.settings)
         return TokenResponseDTO(**tokens)
