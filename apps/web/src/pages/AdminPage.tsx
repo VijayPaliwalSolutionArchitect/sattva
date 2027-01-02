@@ -212,6 +212,10 @@ export function AdminPage() {
   const [ttsGeneratingForId, setTtsGeneratingForId] = useState<string | null>(null);
   const [ttsStatusMsg, setTtsStatusMsg] = useState<string | null>(null);
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
+  const [liveSteps, setLiveSteps] = useState<PipelineStep[]>([]);
+  const [consoleOpen, setConsoleOpen] = useState(true);
+  const [liveElapsedSec, setLiveElapsedSec] = useState(0);
+  const [autoFilledHint, setAutoFilledHint] = useState<string | null>(null);
 
   // Corpus CRUD state
   const [crudEntity, setCrudEntity] = useState<'talks' | 'works' | 'quotes'>('talks');
@@ -415,11 +419,93 @@ export function AdminPage() {
     }
   };
 
+  useEffect(() => {
+    if (!ingesting) return;
+    setLiveElapsedSec(0);
+    const id = window.setInterval(() => setLiveElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [ingesting]);
+
+  const detectLang = (sample: string): string => (/[\u0900-\u097F]/.test(sample) ? 'hi' : 'en');
+
+  const suggestThemes = (sample: string): string => {
+    const lower = sample.toLowerCase();
+    const hits: string[] = [];
+    for (const [kw, tag] of [
+      ['love', 'love'],
+      ['meditat', 'meditation'],
+      ['ध्यान', 'meditation'],
+      ['silent', 'silence'],
+      ['silence', 'silence'],
+      ['time', 'awareness'],
+      ['freedom', 'freedom'],
+      ['death', 'letting-go'],
+      ['courage', 'courage'],
+      ['fear', 'fearlessness'],
+      ['mind', 'mindfulness'],
+      ['joy', 'joy'],
+    ]) {
+      if (lower.includes(kw) && !hits.includes(tag)) hits.push(tag);
+    }
+    return hits.length > 0 ? hits.slice(0, 4).join(', ') : 'meditation, awareness, silence';
+  };
+
+  const applyFileAutoFill = (file: File) => {
+    setSelectedFile(file);
+    const ext = file.name.includes('.') ? `.${file.name.split('.').pop()?.toLowerCase()}` : '';
+    const cleanStem = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    const detectedLang = detectLang(cleanStem);
+    const isBook = ['.pdf', '.epub', '.docx'].includes(ext);
+    setTalkTitle(cleanStem || 'Uploaded Discourse');
+    setLanguage(detectedLang);
+    setKind(isBook ? 'book' : 'series');
+    setThemesRaw(suggestThemes(cleanStem));
+    setSummary(
+      `${cleanStem || file.name} (${Math.max(1, Math.round(file.size / 1024))} KB ${ext.replace('.', '').toUpperCase() || 'FILE'})`
+    );
+    setAutoFilledHint(`Auto-filled metadata from "${file.name}"`);
+  };
+
+  const applyTextAutoFill = (raw: string) => {
+    setTextContent(raw);
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const firstLine = trimmed.split(/\r?\n/).find((l) => l.trim())?.replace(/^#+\s*/, '').trim() || '';
+    const cleanTitle = firstLine.slice(0, 72) || 'Text Discourse';
+    setTalkTitle((prev) => prev || cleanTitle);
+    setLanguage(detectLang(trimmed.slice(0, 500)));
+    setKind(trimmed.length > 6000 ? 'book' : 'series');
+    setThemesRaw(suggestThemes(trimmed.slice(0, 1200)));
+    setSummary((prev) => prev || firstLine.slice(0, 140));
+    setAutoFilledHint('Auto-filled metadata from pasted content');
+  };
+
+  const applyUrlAutoFill = (raw: string) => {
+    setRemoteUrl(raw);
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    try {
+      const u = new URL(trimmed);
+      const isYt = u.hostname.includes('youtu');
+      if (isYt) setUrlMediaType('youtube');
+      else if (/\.(mp3|wav|m4a|ogg)$/i.test(u.pathname)) setUrlMediaType('audio');
+      else if (/\.(mp4|webm|mov)$/i.test(u.pathname)) setUrlMediaType('video');
+      const seg = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || u.hostname)
+        .replace(/\.[^.]+$/, '')
+        .replace(/[-_]+/g, ' ');
+      if (seg && seg !== 'watch') setTalkTitle((prev) => prev || seg.slice(0, 80));
+      setSummary((prev) => prev || `Ingested from ${u.hostname}`);
+      setAutoFilledHint(`Auto-filled from URL (${u.hostname})`);
+    } catch {
+      // Ignore partial URL while typing
+    }
+  };
+
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragActive(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) setSelectedFile(file);
+    if (file) applyFileAutoFill(file);
   };
 
   const handleIngestSubmit = async (e: FormEvent) => {
@@ -428,6 +514,15 @@ export function AdminPage() {
     setIngesting(true);
     setIngestError(null);
     setIngestResult(null);
+    setTtsStatusMsg(null);
+    setConsoleOpen(true);
+    setLiveSteps([
+      {
+        stage: 'init',
+        status: 'running',
+        message: 'Connecting to Sattva Ingestion Pipeline...',
+      },
+    ]);
 
     const themes = themesRaw
       .split(',')
@@ -453,7 +548,7 @@ export function AdminPage() {
         form.append('summary', summary);
         form.append('storage_target', storageTarget);
 
-        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/file`, {
+        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/file?stream=true`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${adminToken}` },
           body: form,
@@ -464,7 +559,7 @@ export function AdminPage() {
           setIngesting(false);
           return;
         }
-        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/text`, {
+        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/text?stream=true`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${adminToken}`,
@@ -488,7 +583,7 @@ export function AdminPage() {
           setIngesting(false);
           return;
         }
-        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/url`, {
+        res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/ingest/url?stream=true`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${adminToken}`,
@@ -514,11 +609,65 @@ export function AdminPage() {
         throw new Error(errBody.detail || errBody.message || `Ingestion failed (${res.status})`);
       }
 
-      const job = (await res.json()) as IngestionJob;
-      setIngestResult(job);
-      await loadAdminData(adminToken);
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let completedJob: IngestionJob | null = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+
+          for (const frame of frames) {
+            let ev = 'message';
+            let dataRaw = '';
+            for (const line of frame.split('\n')) {
+              if (line.startsWith('event:')) ev = line.slice(6).trim();
+              if (line.startsWith('data:')) dataRaw += line.slice(5).trim();
+            }
+            if (!dataRaw) continue;
+            const parsed = JSON.parse(dataRaw);
+            if (ev === 'step') {
+              const st = parsed as PipelineStep;
+              setLiveSteps((prev) => {
+                const cleaned = prev.filter((x) => x.stage !== 'init');
+                const idx = cleaned.findIndex((x) => x.stage === st.stage);
+                if (idx >= 0) {
+                  const next = [...cleaned];
+                  next[idx] = st;
+                  return next;
+                }
+                return [...cleaned, st];
+              });
+            } else if (ev === 'complete') {
+              completedJob = parsed as IngestionJob;
+              setIngestResult(completedJob);
+              if (completedJob.pipeline_steps?.length) {
+                setLiveSteps(completedJob.pipeline_steps);
+              }
+            } else if (ev === 'error') {
+              throw new Error(parsed.detail || 'Ingestion pipeline error');
+            }
+          }
+        }
+        if (completedJob) {
+          await loadAdminData(adminToken);
+        }
+      } else {
+        const job = (await res.json()) as IngestionJob;
+        setIngestResult(job);
+        if (job.pipeline_steps) setLiveSteps(job.pipeline_steps);
+        await loadAdminData(adminToken);
+      }
     } catch (err) {
-      setIngestError(err instanceof Error ? err.message : 'Ingestion failed.');
+      const msg = err instanceof Error ? err.message : 'Ingestion failed.';
+      setIngestError(msg);
+      setLiveSteps((prev) => [...prev, { stage: 'error', status: 'error', message: msg }]);
     } finally {
       setIngesting(false);
     }
@@ -890,7 +1039,11 @@ export function AdminPage() {
                       type="file"
                       className="hidden"
                       accept=".txt,.md,.markdown,.json,.jsonl,.csv,.tsv,.srt,.vtt,.html,.htm,.docx,.epub,.pdf,.mp3,.wav,.m4a,.ogg,.aac,.flac,.mp4,.webm,.mov"
-                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        if (f) applyFileAutoFill(f);
+                        else setSelectedFile(null);
+                      }}
                     />
                   </label>
                 </div>
@@ -921,7 +1074,7 @@ export function AdminPage() {
                   <textarea
                     rows={8}
                     value={textContent}
-                    onChange={(e) => setTextContent(e.target.value)}
+                    onChange={(e) => applyTextAutoFill(e.target.value)}
                     placeholder="Paste discourse transcript, Markdown chapter, JSON quote array, CSV rows, or SRT subtitles..."
                     className="w-full rounded-2xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] p-4 font-mono text-xs focus:border-azure-500 focus:outline-none"
                   />
@@ -938,7 +1091,7 @@ export function AdminPage() {
                         <input
                           type="url"
                           value={remoteUrl}
-                          onChange={(e) => setRemoteUrl(e.target.value)}
+                          onChange={(e) => applyUrlAutoFill(e.target.value)}
                           placeholder="https://www.youtube.com/watch?v=... or https://example.com/talk.mp3"
                           className="w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] py-2.5 pl-10 pr-3 text-sm focus:border-azure-500 focus:outline-none"
                         />
@@ -978,16 +1131,36 @@ export function AdminPage() {
                 </div>
               )}
 
+              {autoFilledHint && (
+                <div className="flex items-center justify-between rounded-xl border border-azure-400/30 bg-azure-500/10 px-3 py-1.5 text-[11px] text-azure-200">
+                  <span>✨ {autoFilledHint} — you can adjust any field below.</span>
+                  <button
+                    type="button"
+                    onClick={() => setAutoFilledHint(null)}
+                    className="text-azure-300 hover:underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
               {/* Target Metadata */}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
                   Target Work / Book / Series
                   <input
                     type="text"
+                    list="sattva-existing-works"
                     value={workTitle}
                     onChange={(e) => setWorkTitle(e.target.value)}
                     className="mt-1.5 w-full rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-sm focus:border-azure-500 focus:outline-none"
                   />
+                  <datalist id="sattva-existing-works">
+                    <option value="Sattva Ingested Collection" />
+                    {(corpus?.works ?? []).map((w) => (
+                      <option key={w.id} value={w.title} />
+                    ))}
+                  </datalist>
                 </label>
 
                 <label className="block text-xs font-medium text-[var(--sattva-text-secondary)]">
@@ -1073,22 +1246,18 @@ export function AdminPage() {
                       onChange={(e) =>
                         setStorageTarget(e.target.value as 'auto' | 'hostasia' | 'minio' | 'local')
                       }
-                      className="rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-2 py-1 text-xs focus:border-azure-500 focus:outline-none"
+                      className="rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-2.5 py-1.5 text-xs focus:border-azure-500 focus:outline-none"
                     >
-                      <option value="auto">
-                        Auto — Recommended ({overview.infrastructure.hostasia_configured ? 'uses HostAsia S3' : overview.infrastructure.minio_configured ? 'uses MinIO' : 'uses Local Disk'})
-                      </option>
-                      {overview.infrastructure.hostasia_configured && (
-                        <option value="hostasia">
-                          HostAsia S3 (bucket: {overview.infrastructure.hostasia_bucket || 'sattva'})
+                      {overview.infrastructure.hostasia_configured ? (
+                        <option value="auto">
+                          Cloud S3 (HostAsia · {overview.infrastructure.hostasia_bucket || 'sattva'}) — Recommended
                         </option>
-                      )}
-                      {overview.infrastructure.minio_configured && (
-                        <option value="minio">
-                          MinIO S3 (bucket: {overview.infrastructure.minio_bucket || 'sattva-media'})
+                      ) : overview.infrastructure.minio_configured ? (
+                        <option value="auto">
+                          Cloud S3 (MinIO · {overview.infrastructure.minio_bucket || 'sattva-media'}) — Recommended
                         </option>
-                      )}
-                      <option value="local">Local Server Disk (/uploads/media)</option>
+                      ) : null}
+                      <option value="local">Local Server Disk (/uploads/media) — Offline / Dev</option>
                     </select>
                   </label>
                 </div>
@@ -1099,10 +1268,78 @@ export function AdminPage() {
                   className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-azure-500 to-azure-300 px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-md shadow-azure-500/25 disabled:opacity-50"
                 >
                   <UploadCloud className="size-4" />
-                  {ingesting ? 'Ingesting...' : 'Run Ingestion Pipeline'}
+                  {ingesting ? `Running (${liveElapsedSec}s)…` : 'Run Ingestion Pipeline'}
                 </button>
               </div>
+              <p className="text-[11px] text-[var(--sattva-text-muted)]">
+                Storage guide: Use <strong>Cloud S3</strong> for production/persistent files (automatically streamed via SigV4 proxy); choose <strong>Local Server Disk</strong> only for offline testing.
+              </p>
             </form>
+
+            {/* Live Collapsible Verbose Pipeline Console */}
+            {(ingesting || liveSteps.length > 0) && (
+              <div className="mt-5 overflow-hidden rounded-2xl border border-azure-400/35 bg-[var(--sattva-bg-base)]/90 shadow-lg shadow-black/20">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sattva-border-subtle)] bg-azure-500/10 px-4 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`size-2.5 rounded-full ${
+                        ingesting
+                          ? 'animate-pulse bg-azure-400'
+                          : ingestError
+                            ? 'bg-red-400'
+                            : 'bg-emerald-400'
+                      }`}
+                    />
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-azure-200">
+                      {ingesting
+                        ? `Live Pipeline Running · ${liveElapsedSec}s`
+                        : ingestError
+                          ? 'Pipeline Failed'
+                          : 'Pipeline Completed'}
+                    </span>
+                    <span className="rounded-full bg-[var(--sattva-bg-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--sattva-text-muted)]">
+                      {liveSteps.length} step(s)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setConsoleOpen((o) => !o)}
+                    className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-0.5 font-mono text-[10px] font-semibold text-azure-300 hover:border-azure-300"
+                  >
+                    {consoleOpen ? 'Collapse Console' : 'Expand Console'}
+                  </button>
+                </div>
+
+                {consoleOpen && (
+                  <ul className="space-y-1.5 p-4 font-mono text-[11px]">
+                    {liveSteps.map((st, idx) => (
+                      <li
+                        key={`${st.stage}-${idx}`}
+                        className="flex items-start gap-2.5 rounded-lg border border-transparent bg-[var(--sattva-bg-surface)]/40 px-2.5 py-1.5"
+                      >
+                        <span
+                          className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                            st.status === 'ok'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : st.status === 'running'
+                                ? 'animate-pulse bg-azure-500/25 text-azure-200'
+                                : st.status === 'pending'
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : st.status === 'error'
+                                    ? 'bg-red-500/20 text-red-300'
+                                    : 'bg-slate-500/20 text-slate-300'
+                          }`}
+                        >
+                          {st.status}
+                        </span>
+                        <span className="shrink-0 font-semibold text-azure-300">[{st.stage}]</span>
+                        <span className="flex-1 text-[var(--sattva-text-secondary)]">{st.message}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
 
             {ingestError && (
               <div
@@ -1129,6 +1366,24 @@ export function AdminPage() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {ingestResult.talk_id &&
+                      (ingestResult.format === 'audio' || ingestResult.format === 'video') && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!ingestResult.talk_id) return;
+                            const [talkDetail, segs] = await Promise.all([
+                              sattvaApi.getTalkDetail(ingestResult.talk_id),
+                              sattvaApi.getTalkSegments(ingestResult.talk_id),
+                            ]);
+                            playTalk(talkDetail, segs, 0);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 px-4 py-1.5 font-semibold text-white shadow-sm shadow-emerald-500/25"
+                        >
+                          <Play className="size-3.5 fill-white" />
+                          Listen Now
+                        </button>
+                      )}
                     {ingestResult.talk_id &&
                       ingestResult.format !== 'audio' &&
                       ingestResult.format !== 'video' && (
@@ -1158,6 +1413,17 @@ export function AdminPage() {
                               const d = (await r.json()) as { size_bytes: number };
                               setTtsStatusMsg(
                                 `Kokoro HD ready (${Math.round(d.size_bytes / 1024)} KB WAV) — starting playback…`
+                              );
+                              setLiveSteps((prev) =>
+                                prev.map((st) =>
+                                  st.stage === 'tts_readiness'
+                                    ? {
+                                        ...st,
+                                        status: 'ok',
+                                        message: `Kokoro-82M WAV ready (${Math.round(d.size_bytes / 1024)} KB) and playing.`,
+                                      }
+                                    : st
+                                )
                               );
                               setIngestResult((prev) =>
                                 prev
@@ -1221,33 +1487,6 @@ export function AdminPage() {
 
                 {ttsStatusMsg && (
                   <p className="font-mono text-[11px] text-emerald-200">{ttsStatusMsg}</p>
-                )}
-
-                {ingestResult.pipeline_steps && ingestResult.pipeline_steps.length > 0 && (
-                  <div className="rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/80 p-3 font-mono text-[11px]">
-                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-azure-300">
-                      Verbose Pipeline Trace
-                    </p>
-                    <ul className="space-y-1">
-                      {ingestResult.pipeline_steps.map((st, i) => (
-                        <li key={`${st.stage}-${i}`} className="flex items-start gap-2">
-                          <span
-                            className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                              st.status === 'ok'
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : st.status === 'pending'
-                                  ? 'bg-amber-500/20 text-amber-300'
-                                  : 'bg-slate-500/20 text-slate-300'
-                            }`}
-                          >
-                            {st.status}
-                          </span>
-                          <span className="shrink-0 text-azure-300">[{st.stage}]</span>
-                          <span className="text-[var(--sattva-text-secondary)]">{st.message}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
                 )}
               </div>
             )}

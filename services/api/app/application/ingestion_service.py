@@ -21,11 +21,14 @@ import mimetypes
 import re
 import uuid
 import zipfile
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
+
+StepEmitter = Callable[[dict[str, Any]], Awaitable[None]] | None
 
 import httpx
 from sqlalchemy import func, select
@@ -511,6 +514,22 @@ def _step(stage: str, status: str, message: str) -> dict[str, Any]:
     }
 
 
+async def _emit(emitter: StepEmitter, steps: list[dict[str, Any]], stage: str, status: str, message: str) -> None:
+    """Append or update a stage in `steps` and notify the live SSE emitter."""
+    entry = _step(stage, status, message)
+    for idx, existing in enumerate(steps):
+        if existing.get("stage") == stage and existing.get("status") == "running":
+            steps[idx] = entry
+            break
+    else:
+        steps.append(entry)
+    if emitter is not None:
+        try:
+            await emitter(entry)
+        except Exception:
+            pass
+
+
 def _record_job(
     source_type: str,
     format_id: str,
@@ -557,38 +576,69 @@ async def ingest_text_content(
     fmt: str,
     opts: IngestOptions,
     source_label: str = "Direct Input",
+    on_step: StepEmitter = None,
 ) -> dict[str, Any]:
     fmt_norm = fmt.strip().lower()
+    steps: list[dict[str, Any]] = []
+    await _emit(
+        on_step,
+        steps,
+        "validate",
+        "ok",
+        f"Validated {fmt_norm.upper()} input ({len(content):,} chars, ~{len(content.split()):,} words).",
+    )
+    await _emit(on_step, steps, "segmentation", "running", "Parsing & segmenting content...")
+
     if fmt_norm in {"json", "jsonl"}:
         if fmt_norm == "jsonl":
             parsed = [json.loads(line) for line in content.splitlines() if line.strip()]
         else:
             parsed = json.loads(content)
         result = await _persist_structured_json(db, parsed, opts, source_label)
-        return _record_job("text", fmt_norm, opts.talk_title or source_label, result)
-
-    if fmt_norm in {"csv", "tsv"}:
+    elif fmt_norm in {"csv", "tsv"}:
         delimiter = "\t" if fmt_norm == "tsv" else ","
         reader = csv.DictReader(io.StringIO(content), delimiter=delimiter)
         rows = [dict(row) for row in reader]
         result = await _persist_structured_json(db, rows, opts, source_label)
-        return _record_job("text", fmt_norm, opts.talk_title or source_label, result)
-
-    if fmt_norm in {"srt", "vtt"}:
+    elif fmt_norm in {"srt", "vtt"}:
         segs = _parse_srt_or_vtt(content)
         result = await _persist_prose_or_segments(db, segs, opts, source_label)
-        return _record_job("text", fmt_norm, opts.talk_title or source_label, result)
-
-    if fmt_norm in {"html", "htm"}:
+    elif fmt_norm in {"html", "htm"}:
         plain = _strip_html(content)
         segs = _chunk_text_to_segments(plain)
         result = await _persist_prose_or_segments(db, segs, opts, source_label)
-        return _record_job("text", fmt_norm, opts.talk_title or source_label, result)
+    else:
+        segs = _chunk_text_to_segments(content)
+        result = await _persist_prose_or_segments(db, segs, opts, source_label)
 
-    # Default: txt / md
-    segs = _chunk_text_to_segments(content)
-    result = await _persist_prose_or_segments(db, segs, opts, source_label)
-    return _record_job("text", fmt_norm or "txt", opts.talk_title or source_label, result)
+    await _emit(
+        on_step,
+        steps,
+        "segmentation",
+        "ok",
+        f"Created {result.get('talks_created', 0)} talk(s) with {result.get('segments_created', 0)} segment(s).",
+    )
+    await _emit(
+        on_step,
+        steps,
+        "quote_extraction",
+        "ok",
+        f"Extracted {result.get('quotes_created', 0)} clean quote(s).",
+    )
+    await _emit(
+        on_step,
+        steps,
+        "tts_readiness",
+        "pending",
+        "Ready for Kokoro-82M HD voice synthesis.",
+    )
+    return _record_job(
+        "text",
+        fmt_norm or "txt",
+        opts.talk_title or source_label,
+        result,
+        pipeline_steps=steps,
+    )
 
 
 async def _transcribe_via_sidecar(
@@ -749,6 +799,7 @@ async def ingest_uploaded_file(
     opts: IngestOptions,
     settings: SattvaSettings | None = None,
     storage_target: str = "auto",
+    on_step: StepEmitter = None,
 ) -> dict[str, Any]:
     ext = Path(filename).suffix.lower()
     stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip()
@@ -756,13 +807,25 @@ async def ingest_uploaded_file(
         opts.talk_title = stem or "Uploaded Discourse"
 
     if ext in AUDIO_EXTENSIONS or ext in VIDEO_EXTENSIONS:
-        steps: list[dict[str, Any]] = [
-            _step("validate", "ok", f"Validated {filename} ({len(raw_bytes) // 1024} KB, {ext}).")
-        ]
+        steps: list[dict[str, Any]] = []
+        await _emit(
+            on_step,
+            steps,
+            "validate",
+            "ok",
+            f"Validated {filename} ({max(1, len(raw_bytes) // 1024):,} KB, {ext}).",
+        )
         safe_name = _safe_storage_filename(filename)
         cfg = settings or get_settings()
         content_type = mimetypes.guess_type(filename)[0] or (
             "audio/mpeg" if ext in AUDIO_EXTENSIONS else "video/mp4"
+        )
+        await _emit(
+            on_step,
+            steps,
+            "storage_upload",
+            "running",
+            f"Uploading {max(1, len(raw_bytes) // 1024):,} KB media to storage ({storage_target})...",
         )
         stored = await store_media_object(
             safe_name,
@@ -772,8 +835,12 @@ async def ingest_uploaded_file(
             storage_target=storage_target,
         )
         media_url = stored["url"]
-        steps.append(
-            _step("storage_upload", "ok", f"Uploaded media to {stored['backend']}: {media_url}")
+        await _emit(
+            on_step,
+            steps,
+            "storage_upload",
+            "ok",
+            f"Uploaded media to {stored['backend']}: {media_url}",
         )
         if ext in AUDIO_EXTENSIONS:
             opts.audio_url = media_url
@@ -785,57 +852,64 @@ async def ingest_uploaded_file(
         est_duration_ms = _estimate_media_duration_ms(filename, raw_bytes)
         transcript_text = (opts.transcript or "").strip()
         if transcript_text:
+            await _emit(on_step, steps, "segmentation", "running", "Segmenting attached transcript...")
             segs = _chunk_text_to_segments(transcript_text)
-            steps.append(
-                _step(
-                    "segmentation",
-                    "ok",
-                    f"Segmented attached transcript into {len(segs)} timed segment(s).",
-                )
+            await _emit(
+                on_step,
+                steps,
+                "segmentation",
+                "ok",
+                f"Segmented attached transcript into {len(segs)} timed segment(s).",
             )
             result = await _persist_prose_or_segments(db, segs, opts, filename)
-            steps.append(
-                _step(
-                    "quote_extraction",
-                    "ok",
-                    f"Extracted {result['quotes_created']} quote(s) from attached transcript.",
-                )
+            await _emit(
+                on_step,
+                steps,
+                "quote_extraction",
+                "ok",
+                f"Extracted {result['quotes_created']} quote(s) from attached transcript.",
             )
             note = f"Stored ({stored['backend']}): {media_url} · transcript indexed"
         else:
-            # Automatically run local faster-whisper STT via services/tts (:8002)
+            await _emit(
+                on_step,
+                steps,
+                "transcription",
+                "running",
+                "Running Faster-Whisper STT (base, cpu/int8) to extract speech & timestamps...",
+            )
             stt_res = await _transcribe_via_sidecar(filename, raw_bytes, opts.language or "auto", cfg)
             if stt_res and stt_res.get("segments"):
                 stt_segs = stt_res["segments"]
                 if stt_res.get("language"):
                     opts.language = str(stt_res["language"])
-                steps.append(
-                    _step(
-                        "transcription",
-                        "ok",
-                        f"Whisper ({stt_res.get('model', 'base')}) transcribed {len(stt_segs)} segment(s) "
-                        f"[lang={opts.language}, {stt_res.get('duration_sec', 0)}s].",
-                    )
+                await _emit(
+                    on_step,
+                    steps,
+                    "transcription",
+                    "ok",
+                    f"Whisper ({stt_res.get('model', 'base')}) transcribed {len(stt_segs)} segment(s) "
+                    f"[lang={opts.language}, {stt_res.get('duration_sec', 0)}s].",
                 )
+                await _emit(on_step, steps, "db_persist", "running", "Saving talk, segments & quotes to DB...")
                 result = await _persist_prose_or_segments(db, stt_segs, opts, filename)
                 talk_obj = await db.get(Talk, result["talk_id"])
                 if talk_obj and stt_res.get("duration_sec"):
                     talk_obj.duration_sec = max(1, int(round(float(stt_res["duration_sec"]))))
                     talk_obj.transcript_status = "verified"
                     await db.commit()
-                steps.append(
-                    _step(
-                        "quote_extraction",
-                        "ok",
-                        f"Extracted {result['quotes_created']} quote(s) from Whisper transcript.",
-                    )
+                await _emit(
+                    on_step,
+                    steps,
+                    "quote_extraction",
+                    "ok",
+                    f"Extracted {result['quotes_created']} quote(s) from Whisper transcript.",
                 )
                 note = (
                     f"Stored ({stored['backend']}): {media_url} · "
                     f"Whisper STT verified ({len(stt_segs)} segments)"
                 )
             else:
-                # Fallback honestly if STT sidecar is unavailable or returns empty
                 saved_extract_flag = opts.extract_quotes
                 opts.extract_quotes = False
                 result = await _persist_prose_or_segments(db, [], opts, filename)
@@ -845,38 +919,55 @@ async def ingest_uploaded_file(
                     talk_obj.duration_sec = max(10, int(est_duration_ms / 1000))
                     talk_obj.transcript_status = "pending"
                     await db.commit()
-                steps.append(
-                    _step(
-                        "transcription",
-                        "pending",
-                        "Whisper STT sidecar unavailable; skipped fake placeholders. "
-                        "Media is immediately playable via SigV4 proxy (/api/v1/media).",
-                    )
+                await _emit(
+                    on_step,
+                    steps,
+                    "transcription",
+                    "pending",
+                    "Whisper STT sidecar unavailable; skipped fake placeholders. "
+                    "Media is immediately playable via SigV4 proxy (/api/v1/media).",
                 )
                 note = f"Stored ({stored['backend']}): {media_url} · playable (transcript pending)"
 
-        steps.append(
-            _step(
-                "db_persist",
-                "ok",
-                f"Persisted talk={result['talk_id']} ({result['segments_created']} segments, {result['quotes_created']} quotes).",
-            )
+        await _emit(
+            on_step,
+            steps,
+            "db_persist",
+            "ok",
+            f"Persisted talk={result['talk_id']} ({result['segments_created']} segments, {result['quotes_created']} quotes).",
         )
         return _record_job("file", fmt_id, filename, result, note=note, pipeline_steps=steps)
 
-    doc_steps: list[dict[str, Any]] = [
-        _step("validate", "ok", f"Validated document {filename} ({len(raw_bytes) // 1024} KB, {ext or '.txt'}).")
-    ]
+    doc_steps: list[dict[str, Any]] = []
+    await _emit(
+        on_step,
+        doc_steps,
+        "validate",
+        "ok",
+        f"Validated document {filename} ({max(1, len(raw_bytes) // 1024):,} KB, {ext or '.txt'}).",
+    )
+    await _emit(
+        on_step,
+        doc_steps,
+        "storage_upload",
+        "running",
+        f"Archiving source document to storage ({storage_target})...",
+    )
     archived = await _archive_document_to_storage(filename, raw_bytes, settings, storage_target)
     archive_note = ""
     if archived:
         archive_note = f"Archived ({archived['backend']}): {archived['url']}"
-        doc_steps.append(_step("storage_upload", "ok", archive_note))
+        await _emit(on_step, doc_steps, "storage_upload", "ok", archive_note)
     else:
-        doc_steps.append(
-            _step("storage_upload", "skipped", "Stored text in DB only (no S3 archive requested or configured).")
+        await _emit(
+            on_step,
+            doc_steps,
+            "storage_upload",
+            "skipped",
+            "Stored text in DB only (local mode or S3 not configured).",
         )
 
+    await _emit(on_step, doc_steps, "segmentation", "running", "Extracting text & splitting into ~180-word segments...")
     if ext == ".docx":
         text = _extract_docx_text(raw_bytes)
         job = await ingest_text_content(db, text, "txt", opts, source_label=filename)
@@ -908,26 +999,26 @@ async def ingest_uploaded_file(
         fmt_id = fmt_map.get(ext, "txt")
         job = await ingest_text_content(db, decoded, fmt_id, opts, source_label=filename)
 
-    doc_steps.append(
-        _step(
-            "segmentation",
-            "ok",
-            f"Split content into {job.get('segments_created', 0)} timed segment(s) (~180 words each).",
-        )
+    await _emit(
+        on_step,
+        doc_steps,
+        "segmentation",
+        "ok",
+        f"Split content into {job.get('segments_created', 0)} timed segment(s) (~180 words each).",
     )
-    doc_steps.append(
-        _step(
-            "quote_extraction",
-            "ok",
-            f"Extracted {job.get('quotes_created', 0)} clean quote(s) (citations/URLs stripped).",
-        )
+    await _emit(
+        on_step,
+        doc_steps,
+        "quote_extraction",
+        "ok",
+        f"Extracted {job.get('quotes_created', 0)} clean quote(s) (citations/URLs stripped).",
     )
-    doc_steps.append(
-        _step(
-            "tts_readiness",
-            "pending",
-            "Ready for Kokoro-82M HD audio synthesis on first play or via 'Generate Kokoro HD Audio'.",
-        )
+    await _emit(
+        on_step,
+        doc_steps,
+        "tts_readiness",
+        "pending",
+        "Ready for Kokoro-82M HD audio synthesis on first play or via 'Generate & Play Kokoro HD'.",
     )
     job["pipeline_steps"] = doc_steps
     if archive_note:
@@ -942,13 +1033,17 @@ async def ingest_remote_url(
     media_type: str,
     opts: IngestOptions,
     transcript_override: str = "",
+    on_step: StepEmitter = None,
 ) -> dict[str, Any]:
     clean_url = url.strip()
     mtype = media_type.strip().lower()
+    steps: list[dict[str, Any]] = []
+    await _emit(on_step, steps, "validate", "ok", f"Validated remote {mtype.upper()} URL: {clean_url}")
 
     if mtype in {"youtube", "video"} or "youtube.com" in clean_url or "youtu.be" in clean_url:
         opts.video_url = clean_url
         if "youtu" in clean_url and (not opts.talk_title.strip() or not opts.summary):
+            await _emit(on_step, steps, "metadata", "running", "Fetching YouTube oEmbed title & author...")
             try:
                 async with httpx.AsyncClient(timeout=6.0) as client:
                     oembed = await client.get(
@@ -961,8 +1056,9 @@ async def ingest_remote_url(
                             opts.talk_title = str(meta["title"])
                         if not opts.summary and meta.get("author_name"):
                             opts.summary = f"YouTube discourse by {meta['author_name']} ({clean_url})."
+                await _emit(on_step, steps, "metadata", "ok", f"Resolved title: {opts.talk_title or clean_url}")
             except Exception:
-                pass
+                await _emit(on_step, steps, "metadata", "skipped", "YouTube oEmbed unavailable; using provided title.")
         if transcript_override.strip():
             segs = _chunk_text_to_segments(transcript_override)
         else:
@@ -975,7 +1071,8 @@ async def ingest_remote_url(
                 }
             ]
         result = await _persist_prose_or_segments(db, segs, opts, clean_url)
-        return _record_job("url", "youtube" if "youtu" in clean_url else "video", opts.talk_title or clean_url, result)
+        await _emit(on_step, steps, "db_persist", "ok", f"Saved talk={result['talk_id']} ({len(segs)} segment(s)).")
+        return _record_job("url", "youtube" if "youtu" in clean_url else "video", opts.talk_title or clean_url, result, pipeline_steps=steps)
 
     if mtype == "audio" or clean_url.lower().endswith(tuple(AUDIO_EXTENSIONS)):
         opts.audio_url = clean_url
@@ -991,19 +1088,21 @@ async def ingest_remote_url(
             ]
         )
         result = await _persist_prose_or_segments(db, segs, opts, clean_url)
-        return _record_job("url", "audio", opts.talk_title or clean_url, result)
+        await _emit(on_step, steps, "db_persist", "ok", f"Saved audio stream talk={result['talk_id']}.")
+        return _record_job("url", "audio", opts.talk_title or clean_url, result, pipeline_steps=steps)
 
-    # Fetch remote text/HTML/JSON/SRT
+    await _emit(on_step, steps, "fetch", "running", f"Fetching remote content from {clean_url}...")
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
         resp = await client.get(clean_url)
         resp.raise_for_status()
         content_type = resp.headers.get("content-type", "").lower()
         body = resp.text
+    await _emit(on_step, steps, "fetch", "ok", f"Downloaded {len(body):,} chars ({content_type or 'text'}).")
 
     if "json" in content_type or clean_url.lower().endswith(".json"):
-        return await ingest_text_content(db, body, "json", opts, source_label=clean_url)
+        return await ingest_text_content(db, body, "json", opts, source_label=clean_url, on_step=on_step)
     if clean_url.lower().endswith((".srt", ".vtt")):
-        return await ingest_text_content(db, body, "srt", opts, source_label=clean_url)
+        return await ingest_text_content(db, body, "srt", opts, source_label=clean_url, on_step=on_step)
     if "html" in content_type or "<html" in body[:500].lower():
-        return await ingest_text_content(db, body, "html", opts, source_label=clean_url)
-    return await ingest_text_content(db, body, "txt", opts, source_label=clean_url)
+        return await ingest_text_content(db, body, "html", opts, source_label=clean_url, on_step=on_step)
+    return await ingest_text_content(db, body, "txt", opts, source_label=clean_url, on_step=on_step)

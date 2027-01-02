@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
-from typing import Literal
+import json
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -210,12 +214,54 @@ async def get_ingestion_jobs(
     return {"supported_formats": SUPPORTED_FORMATS, "jobs": list_ingestion_jobs()}
 
 
+def _sse_frame(event: str, payload: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload)}\n\n"
+
+
+def _stream_ingest_response(
+    runner: Callable[[Callable[[dict[str, Any]], Awaitable[None]]], Awaitable[dict[str, Any]]],
+) -> StreamingResponse:
+    async def _gen():
+        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+
+        async def emit(step: dict[str, Any]) -> None:
+            await queue.put(("step", step))
+
+        async def _task() -> None:
+            try:
+                job = await runner(emit)
+                await queue.put(("complete", job))
+            except Exception as exc:
+                await queue.put(("error", {"detail": str(exc)}))
+            finally:
+                await queue.put(None)
+
+        bg = asyncio.create_task(_task())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                ev, data = item
+                yield _sse_frame(ev, data)
+        finally:
+            if not bg.done():
+                bg.cancel()
+
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.post("/ingest/text")
 async def admin_ingest_text(
     body: IngestTextDTO,
+    stream: bool = False,
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
-) -> dict:
+):
     _require_admin(user_id)
     opts = IngestOptions(
         work_title=body.work_title,
@@ -227,6 +273,10 @@ async def admin_ingest_text(
         extract_quotes=body.extract_quotes,
         summary=body.summary,
     )
+    if stream:
+        return _stream_ingest_response(
+            lambda emit: ingest_text_content(db, body.content, body.format, opts, on_step=emit)
+        )
     try:
         return await ingest_text_content(db, body.content, body.format, opts)
     except Exception as exc:
@@ -241,9 +291,10 @@ async def admin_ingest_text(
 @router.post("/ingest/url")
 async def admin_ingest_url(
     body: IngestUrlDTO,
+    stream: bool = False,
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
-) -> dict:
+):
     _require_admin(user_id)
     opts = IngestOptions(
         work_title=body.work_title,
@@ -255,6 +306,17 @@ async def admin_ingest_url(
         extract_quotes=body.extract_quotes,
         summary=body.summary,
     )
+    if stream:
+        return _stream_ingest_response(
+            lambda emit: ingest_remote_url(
+                db,
+                body.url,
+                body.media_type,
+                opts,
+                transcript_override=body.transcript_override,
+                on_step=emit,
+            )
+        )
     try:
         return await ingest_remote_url(
             db, body.url, body.media_type, opts, transcript_override=body.transcript_override
@@ -284,10 +346,11 @@ async def admin_ingest_file(
     summary: str = Form(""),
     transcript: str = Form(""),
     storage_target: str = Form("auto"),
+    stream: bool = False,
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
     settings: SattvaSettings = Depends(get_settings),
-) -> dict:
+):
     _require_admin(user_id)
     raw = await file.read()
     if not raw:
@@ -316,10 +379,23 @@ async def admin_ingest_file(
         summary=summary or None,
         transcript=transcript or None,
     )
+    fname = file.filename or "upload.txt"
+    if stream:
+        return _stream_ingest_response(
+            lambda emit: ingest_uploaded_file(
+                db,
+                fname,
+                raw,
+                opts,
+                settings=settings,
+                storage_target=storage_target,
+                on_step=emit,
+            )
+        )
     try:
         return await ingest_uploaded_file(
             db,
-            file.filename or "upload.txt",
+            fname,
             raw,
             opts,
             settings=settings,
