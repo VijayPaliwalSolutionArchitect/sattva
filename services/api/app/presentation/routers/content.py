@@ -142,9 +142,10 @@ async def stream_s3_media(
 @router.get("/talks/{talk_id}/tts")
 async def get_talk_tts_audio(
     talk_id: str,
+    segment_idx: int | None = Query(default=None, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
-    wav_path = await get_or_generate_talk_tts(db, talk_id)
+    wav_path = await get_or_generate_talk_tts(db, talk_id, segment_idx=segment_idx)
     if not wav_path:
         return JSONResponse(
             status_code=503,
@@ -152,7 +153,7 @@ async def get_talk_tts_audio(
                 "detail": "Kokoro local TTS engine not installed on API host; use browser TTS fallback."
             },
         )
-    return FileResponse(path=str(wav_path), media_type="audio/wav", filename=f"{talk_id}.wav")
+    return FileResponse(path=str(wav_path), media_type="audio/wav", filename=wav_path.name)
 
 
 @router.get("/works", response_model=CursorPageDTO)

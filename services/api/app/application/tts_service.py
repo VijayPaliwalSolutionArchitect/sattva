@@ -160,17 +160,32 @@ async def _maybe_upload_tts_to_s3(
         logger.warning("Failed uploading TTS audio for talk=%s to object storage: %s", talk.id, exc)
 
 
-async def get_or_generate_talk_tts(db: AsyncSession, talk_id: str) -> Path | None:
-    """Return cached Kokoro WAV path for a talk, generating via sidecar on demand."""
+async def get_or_generate_talk_tts(
+    db: AsyncSession,
+    talk_id: str,
+    segment_idx: int | None = None,
+) -> Path | None:
+    """Return cached Kokoro WAV path for a talk (or a specific segment for fast startup)."""
     talk = await db.get(Talk, talk_id)
     if not talk:
         raise NotFoundError("Talk", talk_id)
 
-    cached = TTS_CACHE_DIR / f"{talk_id}.wav"
+    # Always prefer full-talk cached WAV if already generated
+    full_cached = TTS_CACHE_DIR / f"{talk_id}.wav"
+    if _is_valid_wav(full_cached):
+        return full_cached
+
+    if segment_idx is not None:
+        cached = TTS_CACHE_DIR / f"{talk_id}_seg{segment_idx}.wav"
+        lock_key = f"{talk_id}_seg{segment_idx}"
+    else:
+        cached = full_cached
+        lock_key = talk_id
+
     if _is_valid_wav(cached):
         return cached
 
-    lock = await _get_talk_lock(talk_id)
+    lock = await _get_talk_lock(lock_key)
     async with lock:
         if _is_valid_wav(cached):
             return cached
@@ -180,7 +195,16 @@ async def get_or_generate_talk_tts(db: AsyncSession, talk_id: str) -> Path | Non
                 select(Segment).where(Segment.talk_id == talk_id).order_by(Segment.idx)
             )
         ).all()
-        raw_text = " ".join(s.text for s in segs).strip() or talk.summary or talk.title
+        if segment_idx is not None:
+            target_segs = [s for s in segs if s.idx == segment_idx]
+            if not target_segs and 0 <= segment_idx < len(segs):
+                target_segs = [segs[segment_idx]]
+            if not target_segs:
+                return None
+            raw_text = target_segs[0].text.strip()
+        else:
+            raw_text = " ".join(s.text for s in segs).strip() or talk.summary or talk.title
+
         cleaned_text = _clean_text_for_tts(raw_text)[:8000]
         if not cleaned_text:
             return None
@@ -205,5 +229,6 @@ async def get_or_generate_talk_tts(db: AsyncSession, talk_id: str) -> Path | Non
         tmp_path.write_bytes(wav_bytes)
         tmp_path.replace(cached)
 
-        await _maybe_upload_tts_to_s3(db, talk, wav_bytes, duration_sec, settings)
+        if segment_idx is None:
+            await _maybe_upload_tts_to_s3(db, talk, wav_bytes, duration_sec, settings)
         return cached

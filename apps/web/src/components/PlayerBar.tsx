@@ -87,6 +87,8 @@ export function PlayerBar() {
   const [ttsStatus, setTtsStatus] = useState<'idle' | 'loading' | 'ready' | 'fallback'>('idle');
   const [audioError, setAudioError] = useState<string | null>(null);
   const [audioDurationSec, setAudioDurationSec] = useState<number | null>(null);
+  const [ttsSegmentIdx, setTtsSegmentIdx] = useState<number>(0);
+  const [ttsIsSegmented, setTtsIsSegmented] = useState<boolean>(false);
 
   const activeTalkId = activeTalk?.id ?? null;
   const rawTalkAudioUrl = activeTalk?.audio_url ?? null;
@@ -103,7 +105,13 @@ export function PlayerBar() {
   const activeTalkFallbackText = activeTalk?.summary || activeTalk?.title || '';
   const segmentsKey = activeSegments.map((s) => s.id).join('|');
 
-  // Probe backend Kokoro neural TTS when talk has no audio_url
+  // Reset segment index when switching talks
+  useEffect(() => {
+    setTtsSegmentIdx(0);
+    setTtsIsSegmented(false);
+  }, [activeTalkId]);
+
+  // Probe backend Kokoro neural TTS when talk has no audio_url (uses segment_idx for fast startup)
   useEffect(() => {
     let cancelled = false;
     setTtsAudioUrl(null);
@@ -117,12 +125,18 @@ export function PlayerBar() {
 
     setTtsProbeDoneForId(null);
     setTtsStatus('loading');
-    const url = `${webConfig.apiBaseUrl}/api/v1/talks/${activeTalkId}/tts`;
+    const useSegmented = activeSegments.length > 1;
+    const url = useSegmented
+      ? `${webConfig.apiBaseUrl}/api/v1/talks/${activeTalkId}/tts?segment_idx=${ttsSegmentIdx}`
+      : `${webConfig.apiBaseUrl}/api/v1/talks/${activeTalkId}/tts`;
+
     fetch(url, { method: 'GET' })
       .then((res) => {
         if (!cancelled) {
           const contentType = res.headers.get('content-type') || '';
+          const disp = res.headers.get('content-disposition') || '';
           if (res.ok && contentType.includes('audio')) {
+            setTtsIsSegmented(disp.includes('_seg'));
             setTtsAudioUrl(url);
             setTtsStatus('ready');
           } else {
@@ -141,7 +155,7 @@ export function PlayerBar() {
     return () => {
       cancelled = true;
     };
-  }, [activeTalkId, activeTalkAudioUrl]);
+  }, [activeTalkId, activeTalkAudioUrl, activeSegments.length, ttsSegmentIdx]);
 
   const effectiveAudioUrl = activeTalkAudioUrl || ttsAudioUrl;
 
@@ -318,7 +332,13 @@ export function PlayerBar() {
               setAudioError('Audio stream unavailable');
             }
           }}
-          onEnded={() => setIsPlaying(false)}
+          onEnded={() => {
+            if (ttsIsSegmented && ttsSegmentIdx + 1 < activeSegments.length) {
+              setTtsSegmentIdx((prev) => prev + 1);
+            } else {
+              setIsPlaying(false);
+            }
+          }}
         />
       )}
 

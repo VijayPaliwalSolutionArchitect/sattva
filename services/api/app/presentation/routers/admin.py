@@ -639,13 +639,14 @@ async def transcribe_talk_admin(
 @router.post("/talks/{talk_id}/tts/generate")
 async def generate_talk_tts_admin(
     talk_id: str,
+    segment_idx: int | None = None,
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_admin(user_id)
     from app.application.tts_service import get_or_generate_talk_tts
 
-    wav_path = await get_or_generate_talk_tts(db, talk_id)
+    wav_path = await get_or_generate_talk_tts(db, talk_id, segment_idx=segment_idx)
     if not wav_path:
         raise SattvaAppError(
             status_code=503,
@@ -653,11 +654,12 @@ async def generate_talk_tts_admin(
             title="Kokoro TTS unavailable",
             detail="Kokoro-82M sidecar (:8002) is offline or returned no audio.",
         )
+    suffix = f"?segment_idx={segment_idx}" if segment_idx is not None else ""
     return {
         "talk_id": talk_id,
         "status": "ready",
         "size_bytes": wav_path.stat().st_size,
-        "url": f"/api/v1/talks/{talk_id}/tts",
+        "url": f"/api/v1/talks/{talk_id}/tts{suffix}",
     }
 
 

@@ -14,6 +14,7 @@ import {
   Link2,
   Lock,
   Pencil,
+  Play,
   Plus,
   RefreshCw,
   Server,
@@ -26,6 +27,8 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { SpotlightCard } from '@/components/ui/SpotlightCard';
 import { webConfig } from '@/config/env';
+import { sattvaApi } from '@/lib/api';
+import { useSattvaStore } from '@/store/useSattvaStore';
 
 type AdminTab = 'overview' | 'ingest' | 'corpus' | 'reports' | 'settings';
 type IngestMode = 'file' | 'text' | 'url';
@@ -165,6 +168,7 @@ export function AdminPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const activeTab = resolveTab(location.pathname);
+  const { playTalk } = useSattvaStore();
 
   const [email, setEmail] = useState('admin@sattva.app');
   const [password, setPassword] = useState('');
@@ -1124,7 +1128,7 @@ export function AdminPage() {
                       </p>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {ingestResult.talk_id &&
                       ingestResult.format !== 'audio' &&
                       ingestResult.format !== 'video' && (
@@ -1133,50 +1137,84 @@ export function AdminPage() {
                           disabled={ttsGeneratingForId === ingestResult.talk_id}
                           onClick={async () => {
                             if (!adminToken || !ingestResult.talk_id) return;
-                            setTtsGeneratingForId(ingestResult.talk_id);
-                            setTtsStatusMsg(null);
+                            const tid = ingestResult.talk_id;
+                            setTtsGeneratingForId(tid);
+                            setTtsStatusMsg('Synthesizing Segment 1 with Kokoro-82M (usually 15–25s)…');
                             try {
                               const r = await fetch(
-                                `${webConfig.apiBaseUrl}/api/v1/admin/talks/${ingestResult.talk_id}/tts/generate`,
+                                `${webConfig.apiBaseUrl}/api/v1/admin/talks/${tid}/tts/generate?segment_idx=0`,
                                 {
                                   method: 'POST',
                                   headers: { Authorization: `Bearer ${adminToken}` },
                                 }
                               );
-                              if (r.ok) {
-                                const d = (await r.json()) as { size_bytes: number };
+                              if (!r.ok) {
+                                const errData = await r.json().catch(() => ({}));
                                 setTtsStatusMsg(
-                                  `Kokoro HD audio ready (${Math.round(d.size_bytes / 1024)} KB WAV).`
+                                  `Kokoro error (${r.status}): ${errData.detail || 'TTS sidecar unavailable (:8002).'}`
                                 );
-                                await loadAdminData(adminToken);
-                              } else {
-                                setTtsStatusMsg('Kokoro TTS sidecar unavailable (:8002).');
+                                return;
                               }
+                              const d = (await r.json()) as { size_bytes: number };
+                              setTtsStatusMsg(
+                                `Kokoro HD ready (${Math.round(d.size_bytes / 1024)} KB WAV) — starting playback…`
+                              );
+                              setIngestResult((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      pipeline_steps: prev.pipeline_steps?.map((st) =>
+                                        st.stage === 'tts_readiness'
+                                          ? {
+                                              ...st,
+                                              status: 'ok',
+                                              message: `Kokoro-82M WAV ready (${Math.round(d.size_bytes / 1024)} KB) and playing.`,
+                                            }
+                                          : st
+                                      ),
+                                    }
+                                  : prev
+                              );
+                              const [talkDetail, segs] = await Promise.all([
+                                sattvaApi.getTalkDetail(tid),
+                                sattvaApi.getTalkSegments(tid),
+                              ]);
+                              playTalk(talkDetail, segs, 0);
+                              await loadAdminData(adminToken);
+                            } catch (err) {
+                              setTtsStatusMsg(
+                                `Kokoro request failed: ${err instanceof Error ? err.message : 'Network/timeout error'}`
+                              );
                             } finally {
                               setTtsGeneratingForId(null);
                             }
                           }}
-                          className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/20 px-3 py-1 font-semibold text-emerald-100 disabled:opacity-50"
+                          title="Synthesize Segment 1 via Kokoro-82M and start playing immediately"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 px-4 py-1.5 font-semibold text-white shadow-sm shadow-emerald-500/25 disabled:opacity-50"
                         >
-                          <Headphones className="size-3" />
+                          <Play className="size-3.5 fill-white" />
                           {ttsGeneratingForId === ingestResult.talk_id
-                            ? 'Synthesizing...'
-                            : 'Generate Kokoro HD'}
+                            ? 'Synthesizing Kokoro…'
+                            : 'Generate & Play Kokoro HD'}
                         </button>
                       )}
                     {ingestResult.talk_id && (
                       <Link
                         to={`/talk/${ingestResult.talk_id}`}
-                        className="rounded-full bg-azure-500 px-3 py-1 font-semibold text-white"
+                        title="Open the newly created talk page with full transcript, chapters, and player"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-azure-500 px-4 py-1.5 font-semibold text-white shadow-sm shadow-azure-500/25 hover:bg-azure-400"
                       >
-                        Open Talk
+                        <Headphones className="size-3.5" />
+                        View Discourse &amp; Transcript
                       </Link>
                     )}
                     <Link
                       to={`/work/${ingestResult.work_slug}`}
-                      className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 font-semibold"
+                      title="Open the parent Series / Book collection containing this discourse and extracted quotes"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-azure-400/50 bg-azure-500/15 px-4 py-1.5 font-semibold text-azure-200 hover:bg-azure-500/25"
                     >
-                      Open Work
+                      <Layers className="size-3.5" />
+                      View Series / Book
                     </Link>
                   </div>
                 </div>
