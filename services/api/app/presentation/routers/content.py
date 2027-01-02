@@ -133,11 +133,12 @@ async def stream_s3_media(
     if "accept-ranges" not in headers:
         headers["accept-ranges"] = "bytes"
     if "content-type" not in headers:
-        if object_key.lower().endswith(".mp3"):
+        lower_key = normalized_key.lower()
+        if lower_key.endswith(".mp3"):
             headers["content-type"] = "audio/mpeg"
-        elif object_key.lower().endswith(".wav"):
+        elif lower_key.endswith(".wav"):
             headers["content-type"] = "audio/wav"
-        elif object_key.lower().endswith(".mp4"):
+        elif lower_key.endswith(".mp4"):
             headers["content-type"] = "video/mp4"
     return Response(content=body, status_code=status_code, headers=headers)
 
