@@ -217,6 +217,21 @@ export function AdminPage() {
   const [liveElapsedSec, setLiveElapsedSec] = useState(0);
   const [autoFilledHint, setAutoFilledHint] = useState<string | null>(null);
 
+  // Admin-only Split & Curate Quotes state
+  const [curateTalkId, setCurateTalkId] = useState<string | null>(null);
+  const [curateLoading, setCurateLoading] = useState(false);
+  const [curateData, setCurateData] = useState<{
+    talk: { id: string; title: string; language: string; duration_sec: number; themes: string[] };
+    segments: Array<{ id: string; idx: number; start_ms: number; end_ms: number | null; text: string }>;
+    quotes: Array<{ id: string; quote_number: number; text: string; segment_id: string | null }>;
+  } | null>(null);
+  const [curateMsg, setCurateMsg] = useState<string | null>(null);
+  const [splitTitle, setSplitTitle] = useState('');
+  const [splitStartIdx, setSplitStartIdx] = useState(0);
+  const [splitEndIdx, setSplitEndIdx] = useState(0);
+  const [splitBusy, setSplitBusy] = useState(false);
+  const [quoteDrafts, setQuoteDrafts] = useState<Record<string, string>>({});
+
   // Corpus CRUD state
   const [crudEntity, setCrudEntity] = useState<'talks' | 'works' | 'quotes'>('talks');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -416,6 +431,90 @@ export function AdminPage() {
         `Seed expanded: +${data.works_added} works, +${data.talks_added} media talks.`
       );
       await loadAdminData(adminToken);
+    }
+  };
+
+  const openCurator = async (talkId: string) => {
+    if (!adminToken) return;
+    setCurateTalkId(talkId);
+    setCurateLoading(true);
+    setCurateMsg(null);
+    setCurateData(null);
+    try {
+      const res = await fetch(`${webConfig.apiBaseUrl}/api/v1/admin/talks/${talkId}/curate`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setCurateData(d);
+        setSplitTitle(`${d.talk.title} — Part 1`);
+        setSplitStartIdx(0);
+        setSplitEndIdx(Math.max(0, Math.min(2, d.segments.length - 1)));
+      } else {
+        setCurateMsg('Could not load talk segments for curation.');
+      }
+    } finally {
+      setCurateLoading(false);
+    }
+  };
+
+  const handlePromoteQuote = async (segmentId: string, text: string) => {
+    if (!adminToken || !curateTalkId || !text.trim()) return;
+    setCurateMsg(null);
+    const res = await fetch(
+      `${webConfig.apiBaseUrl}/api/v1/admin/talks/${curateTalkId}/curate/promote-quote`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text: text.trim(), segment_id: segmentId }),
+      }
+    );
+    if (res.ok) {
+      const q = await res.json();
+      setCurateMsg(`Saved Quote #${q.quote_number} to verified corpus.`);
+      setCurateData((prev) =>
+        prev ? { ...prev, quotes: [q, ...prev.quotes] } : prev
+      );
+      await loadAdminData(adminToken);
+    } else {
+      setCurateMsg('Failed to save quote.');
+    }
+  };
+
+  const handleSplitTalk = async () => {
+    if (!adminToken || !curateTalkId || !splitTitle.trim()) return;
+    setSplitBusy(true);
+    setCurateMsg(null);
+    try {
+      const res = await fetch(
+        `${webConfig.apiBaseUrl}/api/v1/admin/talks/${curateTalkId}/curate/split`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            title: splitTitle.trim(),
+            start_idx: splitStartIdx,
+            end_idx: splitEndIdx,
+          }),
+        }
+      );
+      if (res.ok) {
+        const part = await res.json();
+        setCurateMsg(
+          `Created new talk "${part.title}" (${part.segments_created} segments, ${part.duration_sec}s).`
+        );
+        await loadAdminData(adminToken);
+      } else {
+        setCurateMsg('Could not split talk — check segment range.');
+      }
+    } finally {
+      setSplitBusy(false);
     }
   };
 
@@ -1277,69 +1376,146 @@ export function AdminPage() {
             </form>
 
             {/* Live Collapsible Verbose Pipeline Console */}
-            {(ingesting || liveSteps.length > 0) && (
-              <div className="mt-5 overflow-hidden rounded-2xl border border-azure-400/35 bg-[var(--sattva-bg-base)]/90 shadow-lg shadow-black/20">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sattva-border-subtle)] bg-azure-500/10 px-4 py-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`size-2.5 rounded-full ${
-                        ingesting
-                          ? 'animate-pulse bg-azure-400'
-                          : ingestError
-                            ? 'bg-red-400'
-                            : 'bg-emerald-400'
-                      }`}
-                    />
-                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-azure-200">
-                      {ingesting
-                        ? `Live Pipeline Running · ${liveElapsedSec}s`
-                        : ingestError
-                          ? 'Pipeline Failed'
-                          : 'Pipeline Completed'}
-                    </span>
-                    <span className="rounded-full bg-[var(--sattva-bg-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--sattva-text-muted)]">
-                      {liveSteps.length} step(s)
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setConsoleOpen((o) => !o)}
-                    className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-0.5 font-mono text-[10px] font-semibold text-azure-300 hover:border-azure-300"
-                  >
-                    {consoleOpen ? 'Collapse Console' : 'Expand Console'}
-                  </button>
-                </div>
+            {(ingesting || liveSteps.length > 0) && (() => {
+              const expectedStages =
+                ingestMode === 'file' && selectedFile && /\.(mp3|wav|m4a|ogg|aac|flac|mp4|webm|mov)$/i.test(selectedFile.name)
+                  ? ['validate', 'storage_upload', 'transcription', 'quote_extraction', 'db_persist']
+                  : ingestMode === 'file'
+                    ? ['validate', 'storage_upload', 'segmentation', 'quote_extraction', 'tts_readiness']
+                    : ['validate', 'segmentation', 'quote_extraction', 'tts_readiness'];
+              const seen = new Set(liveSteps.map((s) => s.stage));
+              const upcomingStages = ingesting
+                ? expectedStages.filter((st) => !seen.has(st))
+                : [];
+              const doneCount = liveSteps.filter((s) => s.status === 'ok' || s.status === 'skipped').length;
+              const activeStep = liveSteps.find((s) => s.status === 'running');
+              const pctMatch = activeStep?.message.match(/(\d{1,3})%/);
+              const activePct = pctMatch ? Math.min(100, Number(pctMatch[1])) : null;
 
-                {consoleOpen && (
-                  <ul className="space-y-1.5 p-4 font-mono text-[11px]">
-                    {liveSteps.map((st, idx) => (
-                      <li
-                        key={`${st.stage}-${idx}`}
-                        className="flex items-start gap-2.5 rounded-lg border border-transparent bg-[var(--sattva-bg-surface)]/40 px-2.5 py-1.5"
-                      >
-                        <span
-                          className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                            st.status === 'ok'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : st.status === 'running'
-                                ? 'animate-pulse bg-azure-500/25 text-azure-200'
-                                : st.status === 'pending'
-                                  ? 'bg-amber-500/20 text-amber-300'
-                                  : st.status === 'error'
-                                    ? 'bg-red-500/20 text-red-300'
-                                    : 'bg-slate-500/20 text-slate-300'
-                          }`}
-                        >
-                          {st.status}
+              return (
+                <div className="mt-5 overflow-hidden rounded-2xl border border-emerald-400/35 bg-[var(--sattva-bg-base)]/95 shadow-lg shadow-emerald-950/30">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sattva-border-subtle)] bg-emerald-500/10 px-4 py-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span
+                        className={`size-2.5 rounded-full ${
+                          ingesting
+                            ? 'animate-pulse bg-emerald-400'
+                            : ingestError
+                              ? 'bg-red-400'
+                              : 'bg-emerald-400'
+                        }`}
+                      />
+                      <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-200">
+                        {ingesting
+                          ? `Pipeline Running · ${liveElapsedSec}s`
+                          : ingestError
+                            ? 'Pipeline Failed'
+                            : 'Pipeline Completed'}
+                      </span>
+                      {ingesting && (
+                        <span className="inline-flex items-center gap-1" aria-hidden="true">
+                          <span className="size-1.5 animate-bounce rounded-full bg-emerald-300 [animation-delay:0ms]" />
+                          <span className="size-1.5 animate-bounce rounded-full bg-emerald-300 [animation-delay:150ms]" />
+                          <span className="size-1.5 animate-bounce rounded-full bg-emerald-300 [animation-delay:300ms]" />
                         </span>
-                        <span className="shrink-0 font-semibold text-azure-300">[{st.stage}]</span>
-                        <span className="flex-1 text-[var(--sattva-text-secondary)]">{st.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+                      )}
+                      <span className="rounded-full bg-[var(--sattva-bg-surface)] px-2 py-0.5 font-mono text-[10px] text-emerald-200/80">
+                        {doneCount} done · {activeStep ? '1 active' : '0 active'} · {upcomingStages.length} pending
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConsoleOpen((o) => !o)}
+                      className="rounded-full border border-emerald-400/30 px-3 py-0.5 font-mono text-[10px] font-semibold text-emerald-200 hover:border-emerald-300"
+                    >
+                      {consoleOpen ? 'Collapse Console' : 'Expand Console'}
+                    </button>
+                  </div>
+
+                  {activeStep && activePct !== null && (
+                    <div className="h-1.5 w-full bg-emerald-950/60">
+                      <div
+                        className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300 transition-all duration-300"
+                        style={{ width: `${Math.max(4, activePct)}%` }}
+                      />
+                    </div>
+                  )}
+
+                  {consoleOpen && (
+                    <div className="space-y-3 p-4 font-mono text-[11px]">
+                      {liveSteps.map((st, idx) => {
+                        const isRunning = st.status === 'running';
+                        return (
+                          <div
+                            key={`${st.stage}-${idx}`}
+                            className={`flex items-start gap-2.5 rounded-xl border px-3 py-2 transition ${
+                              isRunning
+                                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-50 shadow-sm shadow-emerald-500/10'
+                                : st.status === 'ok'
+                                  ? 'border-emerald-500/20 bg-emerald-500/5'
+                                  : st.status === 'error'
+                                    ? 'border-red-400/30 bg-red-500/10'
+                                    : 'border-transparent bg-[var(--sattva-bg-surface)]/40'
+                            }`}
+                          >
+                            <span
+                              className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                st.status === 'ok'
+                                  ? 'bg-emerald-500/25 text-emerald-300'
+                                  : isRunning
+                                    ? 'bg-emerald-400/30 text-emerald-100'
+                                    : st.status === 'pending'
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : st.status === 'error'
+                                        ? 'bg-red-500/20 text-red-300'
+                                        : 'bg-slate-500/20 text-slate-300'
+                              }`}
+                            >
+                              {isRunning ? 'active' : st.status === 'ok' ? 'done' : st.status}
+                            </span>
+                            <span
+                              className={`shrink-0 font-semibold ${
+                                isRunning ? 'text-emerald-200' : 'text-azure-300'
+                              }`}
+                            >
+                              [{st.stage}]
+                            </span>
+                            <span className="flex-1 leading-relaxed text-[var(--sattva-text-secondary)]">
+                              {st.message}
+                              {isRunning && (
+                                <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle">
+                                  <span className="size-1 animate-bounce rounded-full bg-emerald-300 [animation-delay:0ms]" />
+                                  <span className="size-1 animate-bounce rounded-full bg-emerald-300 [animation-delay:150ms]" />
+                                  <span className="size-1 animate-bounce rounded-full bg-emerald-300 [animation-delay:300ms]" />
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
+
+                      {upcomingStages.length > 0 && (
+                        <div className="border-t border-[var(--sattva-border-subtle)] pt-2">
+                          <p className="mb-1.5 text-[9px] font-bold uppercase tracking-wider text-[var(--sattva-text-muted)]">
+                            Still Pending
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {upcomingStages.map((stage) => (
+                              <span
+                                key={stage}
+                                className="rounded-full border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)]/40 px-2.5 py-0.5 text-[10px] text-[var(--sattva-text-muted)]"
+                              >
+                                ○ {stage}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {ingestError && (
               <div
@@ -1464,6 +1640,16 @@ export function AdminPage() {
                             : 'Generate & Play Kokoro HD'}
                         </button>
                       )}
+                    {ingestResult.talk_id && (
+                      <button
+                        type="button"
+                        onClick={() => ingestResult.talk_id && openCurator(ingestResult.talk_id)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-4 py-1.5 font-semibold text-emerald-100 hover:bg-emerald-500/25"
+                      >
+                        <Sparkles className="size-3.5" />
+                        Split &amp; Curate Quotes
+                      </button>
+                    )}
                     {ingestResult.talk_id && (
                       <Link
                         to={`/talk/${ingestResult.talk_id}`}
@@ -1757,6 +1943,15 @@ export function AdminPage() {
                       </p>
                     </Link>
                     <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        title="Split talk into parts & curate quotes"
+                        aria-label={`Split and curate quotes for ${t.title}`}
+                        onClick={() => openCurator(t.id)}
+                        className="rounded-lg p-1.5 text-[var(--sattva-text-muted)] hover:bg-emerald-500/15 hover:text-emerald-300"
+                      >
+                        <Sparkles className="size-3.5" />
+                      </button>
                       <button
                         type="button"
                         aria-label={`Edit ${t.title}`}
@@ -2056,6 +2251,146 @@ export function AdminPage() {
               </Link>
             </div>
           </SpotlightCard>
+        </div>
+      )}
+
+      {/* Admin-Only Split & Curate Quotes Modal */}
+      {curateTalkId && (
+        <div
+          role="dialog"
+          aria-label="Split Talk and Curate Quotes"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+        >
+          <div className="sattva-card-elevated flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-emerald-400/30 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--sattva-border-subtle)] bg-emerald-500/10 px-5 py-3.5">
+              <div>
+                <p className="sattva-eyebrow text-emerald-300">Admin Studio · Split &amp; Quote Curator</p>
+                <h2 className="mt-0.5 font-serif text-lg font-semibold">
+                  {curateData?.talk.title ?? 'Loading discourse...'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCurateTalkId(null);
+                  setCurateData(null);
+                  setCurateMsg(null);
+                }}
+                className="rounded-full border border-[var(--sattva-border-subtle)] px-3 py-1 text-xs font-semibold hover:border-azure-300"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+              {curateMsg && (
+                <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-2 text-emerald-200">
+                  {curateMsg}
+                </div>
+              )}
+
+              {curateLoading && (
+                <p className="text-[var(--sattva-text-muted)]">Loading segments and quotes...</p>
+              )}
+
+              {curateData && (
+                <>
+                  {/* Split Long Talk into a Standalone Part */}
+                  {curateData.segments.length > 1 && (
+                    <div className="rounded-xl border border-azure-400/30 bg-azure-500/5 p-4">
+                      <p className="sattva-eyebrow mb-2 text-azure-300">
+                        Break Long Talk Into a Standalone Part ({curateData.segments.length} segments available)
+                      </p>
+                      <div className="grid gap-3 md:grid-cols-4">
+                        <input
+                          type="text"
+                          value={splitTitle}
+                          onChange={(e) => setSplitTitle(e.target.value)}
+                          placeholder="New part title"
+                          className="rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-3 py-2 text-xs md:col-span-2"
+                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={curateData.segments.length}
+                            value={splitStartIdx + 1}
+                            onChange={(e) => setSplitStartIdx(Math.max(0, Number(e.target.value) - 1))}
+                            aria-label="Start segment"
+                            className="w-16 rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-2 py-2 text-xs"
+                          />
+                          <span className="text-[var(--sattva-text-muted)]">to</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={curateData.segments.length}
+                            value={splitEndIdx + 1}
+                            onChange={(e) => setSplitEndIdx(Math.max(0, Number(e.target.value) - 1))}
+                            aria-label="End segment"
+                            className="w-16 rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)] px-2 py-2 text-xs"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={splitBusy}
+                          onClick={handleSplitTalk}
+                          className="rounded-full bg-azure-500 px-4 py-2 font-semibold text-white disabled:opacity-50"
+                        >
+                          {splitBusy ? 'Splitting…' : 'Create Part Talk'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Segment-by-Segment Quote Curator */}
+                  <div className="space-y-3">
+                    <p className="sattva-eyebrow text-emerald-300">
+                      Segments ({curateData.segments.length}) — Edit any line &amp; save as a verified Quote
+                    </p>
+                    {curateData.segments.length === 0 ? (
+                      <p className="rounded-xl border border-[var(--sattva-border-subtle)] p-4 text-[var(--sattva-text-muted)]">
+                        No transcript segments yet. Run Whisper STT transcription or attach a transcript first.
+                      </p>
+                    ) : (
+                      curateData.segments.map((seg) => {
+                        const draft = quoteDrafts[seg.id] ?? seg.text;
+                        const mm = Math.floor(seg.start_ms / 60000);
+                        const ss = String(Math.floor((seg.start_ms % 60000) / 1000)).padStart(2, '0');
+                        return (
+                          <div
+                            key={seg.id}
+                            className="rounded-xl border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-base)]/60 p-3"
+                          >
+                            <div className="mb-1.5 flex items-center justify-between">
+                              <span className="font-mono text-[10px] font-bold text-azure-300">
+                                Segment #{seg.idx + 1} · {mm}:{ss}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handlePromoteQuote(seg.id, draft)}
+                                className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                              >
+                                <Sparkles className="size-3" />
+                                Save as Quote
+                              </button>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={draft}
+                              onChange={(e) =>
+                                setQuoteDrafts((prev) => ({ ...prev, [seg.id]: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-[var(--sattva-border-subtle)] bg-[var(--sattva-bg-surface)] p-2 font-serif text-xs focus:border-emerald-400 focus:outline-none"
+                            />
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

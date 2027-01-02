@@ -200,7 +200,11 @@ class ContentService:
         limit: int = 20,
         user_id: str | None = None,
     ) -> CursorPageDTO:
-        all_talks = (await self.session.scalars(select(Talk).order_by(Talk.recorded_on.desc()))).all()
+        all_talks = (
+            await self.session.scalars(
+                select(Talk).order_by(Talk.recorded_on.desc().nulls_last(), Talk.id.desc())
+            )
+        ).all()
         filtered = list(all_talks)
         if language:
             filtered = [t for t in filtered if t.language == language]

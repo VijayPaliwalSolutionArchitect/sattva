@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import TtsSettings, get_tts_settings
@@ -170,6 +170,30 @@ def create_app(settings: TtsSettings | None = None) -> FastAPI:
         except Exception as exc:
             logger.exception("STT transcription failed")
             raise HTTPException(status_code=503, detail=f"Transcription failed: {exc}") from exc
+
+    @app.post("/api/v1/stt/transcribe/stream", tags=["STT"])
+    async def transcribe_stream(
+        file: UploadFile = File(...),
+        language: str = Form("auto"),
+        model_size: str = Form("base"),
+    ) -> StreamingResponse:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=422, detail="Audio file is empty.")
+        import json
+        from pathlib import Path
+
+        suffix = Path(file.filename or "audio.mp3").suffix.lower() or ".mp3"
+        stt = get_stt_engine()
+
+        def _ndjson():
+            try:
+                for ev in stt.iter_transcribe_bytes(raw, suffix, language, model_size):
+                    yield json.dumps(ev) + "\n"
+            except Exception as exc:
+                yield json.dumps({"type": "error", "detail": str(exc)}) + "\n"
+
+        return StreamingResponse(_ndjson(), media_type="application/x-ndjson")
 
     return app
 

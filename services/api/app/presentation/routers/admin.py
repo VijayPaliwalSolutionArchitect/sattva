@@ -563,12 +563,14 @@ async def create_talk_admin(
     _require_admin(user_id)
     import re
     import uuid
+    from datetime import UTC, datetime
 
     slug = re.sub(r"[^a-z0-9]+", "-", body.title.lower()).strip("-")[:120] + f"-{uuid.uuid4().hex[:5]}"
     talk = Talk(
         slug=slug,
         work_id=body.work_id or None,
         title=body.title.strip(),
+        recorded_on=datetime.now(UTC).date(),
         language=body.language,
         duration_sec=max(30, body.duration_sec),
         summary=body.summary,
@@ -689,6 +691,191 @@ async def expand_seed_admin(
     from app.infrastructure.db.seed import ensure_expanded_media_seed
 
     return await ensure_expanded_media_seed(db)
+
+
+class PromoteQuoteDTO(BaseModel):
+    text: str = Field(min_length=5, max_length=1000)
+    segment_id: str | None = None
+    themes: list[str] = Field(default_factory=list)
+    context: str | None = None
+
+
+class SplitTalkDTO(BaseModel):
+    title: str = Field(min_length=2, max_length=300)
+    start_idx: int = Field(ge=0)
+    end_idx: int = Field(ge=0)
+    summary: str | None = None
+
+
+@router.get("/talks/{talk_id}/curate")
+async def get_talk_for_curation(
+    talk_id: str,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Admin-only workspace payload to inspect all segments, promote quotes, or split a long talk."""
+    _require_admin(user_id)
+    talk = await db.get(Talk, talk_id)
+    if not talk:
+        raise NotFoundError("Talk", talk_id)
+    segs = (
+        await db.scalars(
+            select(Segment).where(Segment.talk_id == talk.id).order_by(Segment.idx)
+        )
+    ).all()
+    seg_ids = [s.id for s in segs]
+    quotes: list[Quote] = []
+    if seg_ids:
+        quotes = list(
+            (
+                await db.scalars(
+                    select(Quote)
+                    .where(Quote.segment_id.in_(seg_ids))
+                    .order_by(Quote.quote_number.desc())
+                )
+            ).all()
+        )
+    return {
+        "talk": {
+            "id": talk.id,
+            "slug": talk.slug,
+            "title": talk.title,
+            "language": talk.language,
+            "duration_sec": talk.duration_sec,
+            "work_id": talk.work_id,
+            "audio_url": talk.audio_url,
+            "video_url": talk.video_url,
+            "transcript_status": talk.transcript_status,
+            "themes": talk.themes or [],
+        },
+        "segments": [
+            {
+                "id": s.id,
+                "idx": s.idx,
+                "start_ms": s.start_ms,
+                "end_ms": s.end_ms,
+                "text": s.text,
+            }
+            for s in segs
+        ],
+        "quotes": [
+            {
+                "id": q.id,
+                "quote_number": q.quote_number,
+                "text": q.text,
+                "segment_id": q.segment_id,
+                "themes": q.themes or [],
+            }
+            for q in quotes
+        ],
+    }
+
+
+@router.post("/talks/{talk_id}/curate/promote-quote")
+async def promote_segment_quote(
+    talk_id: str,
+    body: PromoteQuoteDTO,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_admin(user_id)
+    talk = await db.get(Talk, talk_id)
+    if not talk:
+        raise NotFoundError("Talk", talk_id)
+    max_num = await db.scalar(select(func.max(Quote.quote_number))) or 350
+    quote = Quote(
+        quote_number=int(max_num) + 1,
+        text=body.text.strip(),
+        language=talk.language,
+        work_id=talk.work_id,
+        segment_id=body.segment_id or None,
+        themes=body.themes or talk.themes or ["awareness"],
+        context=body.context or f"Curated from {talk.title}",
+        verified=True,
+    )
+    db.add(quote)
+    await db.commit()
+    return {
+        "id": quote.id,
+        "quote_number": quote.quote_number,
+        "text": quote.text,
+        "segment_id": quote.segment_id,
+        "themes": quote.themes,
+    }
+
+
+@router.post("/talks/{talk_id}/curate/split")
+async def split_talk_part(
+    talk_id: str,
+    body: SplitTalkDTO,
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Create a standalone part Talk from a segment range of a long discourse."""
+    _require_admin(user_id)
+    import re
+    import uuid
+    from datetime import UTC, datetime
+
+    talk = await db.get(Talk, talk_id)
+    if not talk:
+        raise NotFoundError("Talk", talk_id)
+    lo, hi = min(body.start_idx, body.end_idx), max(body.start_idx, body.end_idx)
+    segs = (
+        await db.scalars(
+            select(Segment)
+            .where(Segment.talk_id == talk.id, Segment.idx >= lo, Segment.idx <= hi)
+            .order_by(Segment.idx)
+        )
+    ).all()
+    if not segs:
+        raise SattvaAppError(
+            status_code=422,
+            code="SPLIT_EMPTY_422",
+            title="Empty segment range",
+            detail="No segments found in the selected range.",
+        )
+
+    base_ms = segs[0].start_ms
+    end_ms = segs[-1].end_ms or (base_ms + 60_000)
+    duration_sec = max(15, int((end_ms - base_ms) / 1000))
+    slug = re.sub(r"[^a-z0-9]+", "-", body.title.lower()).strip("-")[:120] + f"-{uuid.uuid4().hex[:5]}"
+
+    part_talk = Talk(
+        slug=slug,
+        work_id=talk.work_id,
+        title=body.title.strip(),
+        recorded_on=talk.recorded_on or datetime.now(UTC).date(),
+        language=talk.language,
+        duration_sec=duration_sec,
+        summary=body.summary or f"Part split from '{talk.title}' (segments {lo + 1}–{hi + 1}).",
+        audio_url=talk.audio_url,
+        video_url=talk.video_url,
+        transcript_status=talk.transcript_status,
+        themes=talk.themes or ["awareness"],
+    )
+    db.add(part_talk)
+    await db.flush()
+
+    for new_idx, seg in enumerate(segs):
+        db.add(
+            Segment(
+                talk_id=part_talk.id,
+                idx=new_idx,
+                start_ms=max(0, seg.start_ms - base_ms),
+                end_ms=max(0, seg.end_ms - base_ms) if seg.end_ms is not None else None,
+                text=seg.text,
+                lang=seg.lang,
+            )
+        )
+    await db.commit()
+    return {
+        "id": part_talk.id,
+        "slug": part_talk.slug,
+        "title": part_talk.title,
+        "segments_created": len(segs),
+        "duration_sec": duration_sec,
+    }
 
 
 @router.post("/talks/{talk_id}/transcribe")

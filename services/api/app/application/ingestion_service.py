@@ -368,6 +368,7 @@ async def _persist_structured_json(
             work_id=work.id,
             slug=talk_slug,
             title=t_title,
+            recorded_on=datetime.now(UTC).date(),
             language=str(item.get("language") or opts.language or "en"),
             duration_sec=duration_sec,
             summary=str(item.get("summary") or opts.summary or f"Ingested from {source_label}."),
@@ -436,6 +437,7 @@ async def _persist_prose_or_segments(
         work_id=work.id,
         slug=talk_slug,
         title=t_title,
+        recorded_on=datetime.now(UTC).date(),
         language=opts.language or "en",
         duration_sec=duration_sec,
         summary=opts.summary or f"Ingested from {source_label}.",
@@ -641,19 +643,80 @@ async def ingest_text_content(
     )
 
 
+def _fmt_mmss(sec: float) -> str:
+    total = max(0, int(sec))
+    m, s = divmod(total, 60)
+    return f"{m}:{s:02d}"
+
+
 async def _transcribe_via_sidecar(
     filename: str,
     raw_bytes: bytes,
     language: str,
     settings: SattvaSettings,
+    on_progress: StepEmitter = None,
+    steps: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
-    """Call the local faster-whisper STT endpoint on services/tts (:8002)."""
+    """Call faster-whisper STT streaming endpoint on services/tts (:8002) with live progress."""
     base_url = (settings.tts_service_url or "").strip().rstrip("/")
     if not base_url:
         return None
+
+    timeout = max(300.0, settings.tts_timeout_sec * 3)
+    stream_url = f"{base_url}/api/v1/stt/transcribe/stream"
+    if on_progress is not None and steps is not None:
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                async with client.stream(
+                    "POST",
+                    stream_url,
+                    files={"file": (filename, raw_bytes)},
+                    data={"language": language or "auto", "model_size": "base"},
+                ) as resp:
+                    if resp.status_code == 200:
+                        final_data: dict[str, Any] | None = None
+                        async for line in resp.aiter_lines():
+                            if not line.strip():
+                                continue
+                            ev = json.loads(line)
+                            ev_type = ev.get("type")
+                            if ev_type == "start":
+                                dur = float(ev.get("duration_sec") or 0)
+                                lang = ev.get("language") or language or "auto"
+                                await _emit(
+                                    on_progress,
+                                    steps,
+                                    "transcription",
+                                    "running",
+                                    f"Whisper ({ev.get('model', 'base')}) detected [{lang}] · {_fmt_mmss(dur)} audio — transcribing speech...",
+                                )
+                            elif ev_type == "progress":
+                                pct = ev.get("progress_pct", 0)
+                                at_s = float(ev.get("at_sec") or 0)
+                                dur_s = float(ev.get("duration_sec") or 0)
+                                cnt = ev.get("count", 0)
+                                latest = str(ev.get("latest_text") or "").strip()
+                                snippet = f' — "{latest[:64]}"' if latest else ""
+                                await _emit(
+                                    on_progress,
+                                    steps,
+                                    "transcription",
+                                    "running",
+                                    f"Transcribing {pct}% ({_fmt_mmss(at_s)} / {_fmt_mmss(dur_s)}) · {cnt} lines captured{snippet}",
+                                )
+                            elif ev_type == "done":
+                                final_data = ev
+                            elif ev_type == "error":
+                                return None
+                        if final_data and final_data.get("segments"):
+                            return final_data
+        except Exception:
+            # Fall through to non-streaming endpoint
+            pass
+
     url = f"{base_url}/api/v1/stt/transcribe"
     try:
-        async with httpx.AsyncClient(timeout=max(180.0, settings.tts_timeout_sec * 3)) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
                 url,
                 files={"file": (filename, raw_bytes)},
@@ -876,9 +939,16 @@ async def ingest_uploaded_file(
                 steps,
                 "transcription",
                 "running",
-                "Running Faster-Whisper STT (base, cpu/int8) to extract speech & timestamps...",
+                "Loading Faster-Whisper STT (base, cpu/int8) to extract speech & timestamps...",
             )
-            stt_res = await _transcribe_via_sidecar(filename, raw_bytes, opts.language or "auto", cfg)
+            stt_res = await _transcribe_via_sidecar(
+                filename,
+                raw_bytes,
+                opts.language or "auto",
+                cfg,
+                on_progress=on_step,
+                steps=steps,
+            )
             if stt_res and stt_res.get("segments"):
                 stt_segs = stt_res["segments"]
                 if stt_res.get("language"):
