@@ -114,11 +114,14 @@ async def stream_s3_media(
     settings: SattvaSettings = Depends(get_settings),
 ):
     """Stream private HostAsia S3 objects with SigV4 signing & HTTP Range (206) seeking."""
+    normalized_key = object_key.strip().lstrip("/")
+    if not normalized_key or ".." in normalized_key or "\\" in normalized_key or "\x00" in normalized_key:
+        return JSONResponse(status_code=400, content={"detail": "Invalid media object key."})
     if not (settings.hostasia_s3_access_key and settings.hostasia_s3_secret_key):
         return JSONResponse(status_code=503, content={"detail": "Object storage not configured."})
     range_header = request.headers.get("range")
     status_code, headers, body = await fetch_s3_object_bytes(
-        object_key,
+        normalized_key,
         settings,
         range_header=range_header,
     )

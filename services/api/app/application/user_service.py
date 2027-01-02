@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import func, select
@@ -29,8 +30,9 @@ from app.infrastructure.db.models import (
 )
 
 # In-memory OTP challenge store for dev/single-instance fallback;
-# in multi-worker production this uses Redis when available.
-_OTP_STORE: dict[str, tuple[str, datetime, int]] = {}
+# tuple: (digest, expires_at, send_count, failed_attempts)
+_OTP_STORE: dict[str, tuple[str, datetime, int, int]] = {}
+_MAX_OTP_ATTEMPTS = 5
 
 
 class UserService:
@@ -112,6 +114,8 @@ class UserService:
 
         if not email or not email_verified:
             raise UnauthorizedError("Google account email is not verified.")
+        if self.settings.env == "production" and not self.settings.google_client_id:
+            raise UnauthorizedError("Google OAuth client ID is not configured in production.")
         if self.settings.google_client_id and aud != self.settings.google_client_id:
             raise UnauthorizedError("Google token audience mismatch.")
 
@@ -156,7 +160,7 @@ class UserService:
         code = generate_otp_code(6)
         digest = hash_otp_code(normalized, code, self.settings.jwt_secret)
         expires_at = now + timedelta(seconds=self.settings.otp_ttl_sec)
-        _OTP_STORE[normalized] = (digest, expires_at, count + 1)
+        _OTP_STORE[normalized] = (digest, expires_at, count + 1, 0)
 
         # In development mode, return OTP preview so local testing needs no SMTP server
         return code if self.settings.env == "development" else None
@@ -169,13 +173,18 @@ class UserService:
         if not record:
             raise UnauthorizedError("No active verification code found for this email.")
 
-        digest, expires_at, _ = record
+        digest, expires_at, send_count, failed_attempts = record
         if datetime.now(UTC) > expires_at:
             _OTP_STORE.pop(normalized, None)
             raise UnauthorizedError("Verification code has expired.")
 
         candidate = hash_otp_code(normalized, code, self.settings.jwt_secret)
-        if candidate != digest:
+        if not hmac.compare_digest(candidate, digest):
+            next_attempts = failed_attempts + 1
+            if next_attempts >= _MAX_OTP_ATTEMPTS:
+                _OTP_STORE.pop(normalized, None)
+                raise RateLimitError("Too many invalid attempts. Please request a new code.")
+            _OTP_STORE[normalized] = (digest, expires_at, send_count, next_attempts)
             raise UnauthorizedError("Invalid verification code.")
 
         _OTP_STORE.pop(normalized, None)
@@ -185,7 +194,10 @@ class UserService:
             guest_user = None
             if guest_device_token:
                 guest_user = await self.session.scalar(
-                    select(User).where(User.device_token == guest_device_token)
+                    select(User).where(
+                        User.device_token == guest_device_token,
+                        User.auth_provider == "guest",
+                    )
                 )
             if guest_user:
                 guest_user.email = normalized
@@ -196,68 +208,6 @@ class UserService:
                     email=normalized,
                     display_name=normalized.split("@")[0].title(),
                     auth_provider="email_otp",
-                )
-                self.session.add(user)
-                await self.session.flush()
-                await self._ensure_default_collection(user.id)
-            await self.session.commit()
-
-        tokens = create_token_pair(user.id, self.settings)
-        return TokenResponseDTO(**tokens)
-
-    async def verify_google_oauth(
-        self, *, id_token: str, guest_device_token: str | None = None
-    ) -> TokenResponseDTO:
-        """Verify a Google ID token via Google's tokeninfo endpoint and issue Sattva JWTs.
-
-        Upgrades an existing guest account if guest_device_token is supplied.
-        """
-        if not self.settings.enable_oauth:
-            raise UnauthorizedError("OAuth login is disabled.")
-
-        import httpx
-
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.get(
-                    "https://oauth2.googleapis.com/tokeninfo",
-                    params={"id_token": id_token},
-                )
-        except Exception as exc:
-            raise UnauthorizedError("Could not reach Google authentication service.") from exc
-
-        if resp.status_code != 200:
-            raise UnauthorizedError("Invalid or expired Google credential.")
-
-        info = resp.json()
-        email = str(info.get("email") or "").strip().lower()
-        email_verified = str(info.get("email_verified")).lower() == "true"
-        aud = str(info.get("aud") or "")
-
-        if not email or not email_verified:
-            raise UnauthorizedError("Google account email is not verified.")
-        if self.settings.google_client_id and aud != self.settings.google_client_id:
-            raise UnauthorizedError("Google token audience mismatch.")
-
-        display_name = str(info.get("name") or email.split("@")[0].title())
-
-        user = await self.session.scalar(select(User).where(User.email == email))
-        if not user:
-            guest_user = None
-            if guest_device_token:
-                guest_user = await self.session.scalar(
-                    select(User).where(User.device_token == guest_device_token)
-                )
-            if guest_user:
-                guest_user.email = email
-                guest_user.display_name = display_name
-                guest_user.auth_provider = "google"
-                user = guest_user
-            else:
-                user = User(
-                    email=email,
-                    display_name=display_name,
-                    auth_provider="google",
                 )
                 self.session.add(user)
                 await self.session.flush()

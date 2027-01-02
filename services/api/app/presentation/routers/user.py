@@ -23,7 +23,7 @@ from app.application.schemas import (
 )
 from app.application.user_service import UserService
 from app.core.config import SattvaSettings, get_settings
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, UnauthorizedError
 from app.core.security import create_token_pair, decode_refresh_token
 from app.infrastructure.db.models import User
 from app.infrastructure.db.session import get_db
@@ -234,6 +234,8 @@ async def delete_my_account(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Permanently delete user account and cascade all collections, saves, and logs."""
+    if user_id.startswith("admin:"):
+        raise UnauthorizedError("Admin accounts cannot be deleted via the public /me endpoint.")
     user = await db.get(User, user_id)
     if not user:
         raise NotFoundError("User", user_id)

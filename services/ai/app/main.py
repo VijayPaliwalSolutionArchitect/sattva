@@ -65,6 +65,11 @@ _ASK_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 
 def _enforce_ask_rate_limit(client_ip: str, limit_per_hour: int) -> None:
     now = monotonic()
+    # Periodically prune stale IP buckets to prevent unbounded memory growth
+    if len(_ASK_RATE_BUCKETS) > 1024:
+        stale_ips = [ip for ip, dq in _ASK_RATE_BUCKETS.items() if not dq or now - dq[-1] > 3600.0]
+        for ip in stale_ips:
+            _ASK_RATE_BUCKETS.pop(ip, None)
     window = _ASK_RATE_BUCKETS[client_ip]
     while window and now - window[0] > 3600.0:
         window.popleft()
