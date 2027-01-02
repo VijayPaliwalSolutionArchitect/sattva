@@ -96,17 +96,20 @@ def create_app(settings: TtsSettings | None = None) -> FastAPI:
 
     @app.get("/ready", tags=["System"])
     async def ready() -> dict[str, object]:
-        def _check_kokoro() -> None:
-            import kokoro  # noqa: F401
+        import importlib.util
 
-        try:
-            await asyncio.to_thread(_check_kokoro)
-        except Exception as exc:
-            raise HTTPException(status_code=503, detail=f"Kokoro unavailable: {exc}") from exc
+        kokoro_ok = importlib.util.find_spec("kokoro") is not None
+        whisper_ok = importlib.util.find_spec("faster_whisper") is not None
+        if not kokoro_ok:
+            raise HTTPException(status_code=503, detail="Kokoro package not installed")
         engine = get_engine(cfg)
+        stt = get_stt_engine()
         return {
             "status": "ready",
+            "kokoro_installed": kokoro_ok,
+            "whisper_installed": whisper_ok,
             "loaded_languages": engine.loaded_languages,
+            "loaded_stt_models": stt.loaded_models,
             "last_error": engine.last_error,
         }
 
